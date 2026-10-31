@@ -1,0 +1,5 @@
+id = "US-1"
+type = "Story"
+status = "APPROVED"
+title = "Read live telemetry from a KOSTAL inverter via Modbus TCP"
+description = "Allow users to query a KOSTAL inverter over Modbus TCP (unit 71, port 1502, CDAB little-endian word order) from the command line."

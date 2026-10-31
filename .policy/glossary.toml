@@ -1,0 +1,31 @@
+[settings]
+paths = ["src", "tests", "trace", "README.md", ".policy/workflow.toml", ".policy/traceability.toml", ".policy/arch.toml", "pyproject.toml"]
+exclude = [
+    ".git/",
+    ".venv/",
+    ".pytest_cache/",
+    ".ruff_cache/",
+    "__pycache__/",
+    "*.egg-info/",
+    ".policy/glossary.toml",
+    ".policy/symbols.toml",
+    "glossary.toml",
+    "symbols.toml",
+    "uv.lock",
+]
+similarity_threshold = 0.65
+
+[[terms]]
+term = "inverter"
+definition = "A KOSTAL solar power converter reachable via Modbus TCP."
+forbidden_terms = ["converter_box"]
+
+[[terms]]
+term = "register"
+definition = "A 16-bit Modbus holding address storing part of a typed measurement."
+forbidden_terms = ["memory_slot", "cell_address"]
+
+[[terms]]
+term = "telemetry"
+definition = "Live measurements read from the inverter over Modbus TCP."
+forbidden_terms = ["metrics_dump"]

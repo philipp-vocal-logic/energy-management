@@ -1,0 +1,5 @@
+id = "REQ-SUNSPEC"
+type = "Requirement"
+status = "APPROVED"
+title = "Discover SunSpec model blocks once and read inverter and MPPT telemetry via contiguous block reads"
+links = ["US-1"]

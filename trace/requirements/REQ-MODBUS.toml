@@ -1,0 +1,5 @@
+id = "REQ-MODBUS"
+type = "Requirement"
+status = "APPROVED"
+title = "Encode Modbus TCP holding register requests and decode CDAB responses"
+links = ["US-1"]

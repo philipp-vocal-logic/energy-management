@@ -1,0 +1,5 @@
+id = "REQ-CLI"
+type = "Requirement"
+status = "APPROVED"
+title = "Load Modbus connection settings from a TOML config file passed to the CLI"
+links = ["US-1"]

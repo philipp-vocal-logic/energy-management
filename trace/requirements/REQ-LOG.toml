@@ -1,0 +1,5 @@
+id = "REQ-LOG"
+type = "Requirement"
+status = "APPROVED"
+title = "Continuously poll inverter telemetry and append JSONL records to a log file or stream"
+links = ["US-1"]

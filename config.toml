@@ -1,0 +1,5 @@
+[modbus]
+host = "192.0.2.88"
+port = 1502
+unit_id = 71
+timeout = 3.0

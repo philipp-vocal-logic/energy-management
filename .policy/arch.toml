@@ -1,0 +1,70 @@
+[[rules]]
+files = ["src/**/*.py"]
+forbid = [
+    "^\\s*(from|import)\\s+(pytest|tests|tokenize)\\b",
+    "^\\s*from\\s+\\.",
+]
+fix = "Use absolute kostal_modbus imports and keep src free of test or tokenize dependencies."
+
+[[rules]]
+files = ["src/kostal_modbus/model.py"]
+max_lines = 150
+forbid = [
+    "^\\s*(from|import)\\s+kostal_modbus\\.(cli|logger|sunspec|core|config)\\b",
+    "^\\s*(from|import)\\s+(sys|argparse|tomllib|socket|subprocess)\\b",
+    "\\bprint\\s*\\(",
+]
+fix = "Import direction is cli -> logger -> sunspec -> core -> config -> model. Keep model.py pure and free of IO, CLI, config loading, socket, and printing."
+
+[[rules]]
+files = ["src/kostal_modbus/config.py"]
+max_lines = 200
+forbid = [
+    "^\\s*(from|import)\\s+kostal_modbus\\.(cli|logger|sunspec|core)\\b",
+    "^\\s*(from|import)\\s+(sys|argparse|socket|subprocess)\\b",
+    "\\bprint\\s*\\(",
+]
+fix = "Import direction is cli -> logger -> sunspec -> core -> config -> model. Keep config.py limited to parsing and validating TOML config."
+
+[[rules]]
+files = ["src/kostal_modbus/core.py"]
+max_lines = 250
+forbid = [
+    "^\\s*(from|import)\\s+kostal_modbus\\.(cli|logger|sunspec)\\b",
+    "^\\s*(from|import)\\s+(sys|argparse)\\b",
+    "\\bprint\\s*\\(",
+]
+fix = "Import direction is cli -> logger -> sunspec -> core -> config -> model. Keep CLI parsing and stdout/stderr printing out of core.py."
+
+[[rules]]
+files = ["src/kostal_modbus/sunspec.py"]
+max_lines = 200
+forbid = [
+    "^\\s*(from|import)\\s+kostal_modbus\\.(cli|logger)\\b",
+    "^\\s*(from|import)\\s+(sys|argparse|tomllib|subprocess)\\b",
+    "\\bprint\\s*\\(",
+]
+fix = "Import direction is cli -> logger -> sunspec -> core -> config -> model. Keep sunspec.py focused on SunSpec discovery and contiguous block decoding."
+
+[[rules]]
+files = ["src/kostal_modbus/logger.py"]
+max_lines = 150
+forbid = [
+    "^\\s*(from|import)\\s+kostal_modbus\\.cli\\b",
+    "^\\s*(from|import)\\s+(sys|argparse|struct|tomllib)\\b",
+    "\\bprint\\s*\\(",
+]
+fix = "Import direction is cli -> logger -> sunspec -> core -> config -> model. Keep logger.py focused on JSONL formatting, file appending, and continuous polling."
+
+[[rules]]
+files = ["src/kostal_modbus/cli.py"]
+max_lines = 100
+forbid = [
+    "^\\s*(from|import)\\s+(socket|struct|tomllib)\\b",
+]
+fix = "Keep cli.py as a thin entrypoint that delegates config loading, Modbus communication, SunSpec, and logging."
+
+[[rules]]
+files = ["tests/**/*.py"]
+max_lines = 300
+fix = "Keep test modules concise and atomic."
