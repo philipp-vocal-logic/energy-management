@@ -1,7 +1,8 @@
-"""Continuous telemetry polling and JSON Lines (JSONL) logging for KOSTAL Modbus."""
+"""Continuous telemetry polling and JSON Lines (JSONL) logging for KOSTAL and Sonnen."""
 
 from __future__ import annotations
 
+import http.client
 import json
 import socket
 import time
@@ -10,7 +11,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from kostal_modbus.core import read_holding_bytes
-from kostal_modbus.model import ModbusConfig, RegisterSpec, decode_register
+from kostal_modbus.model import ModbusConfig, RegisterSpec, SonnenConfig, decode_register
+from kostal_modbus.sonnen import read_sonnen_snapshot
 from kostal_modbus.sunspec import (
     decode_model_1,
     discover_sunspec_blocks,
@@ -108,3 +110,28 @@ def stream_sunspec_jsonl_records(
             if max_samples is not None and emitted >= max_samples:
                 return
             sleep_fn(interval)
+
+
+def stream_sonnen_jsonl_records(
+    connection: SonnenConfig,
+    interval: float,
+    max_samples: int | None = None,
+    include_battery: bool = False,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> Iterator[str]:
+    """Continuously poll SonnenBatterie telemetry over HTTP keep-alive and yield JSONL lines."""
+    _validate_stream_args(interval, max_samples)
+    emitted = 0
+    conn = http.client.HTTPConnection(connection.host, connection.port, timeout=connection.timeout)
+    try:
+        while True:
+            readings = read_sonnen_snapshot(
+                conn, connection.auth_token, include_battery=include_battery
+            )
+            yield format_jsonl_record(readings)
+            emitted += 1
+            if max_samples is not None and emitted >= max_samples:
+                return
+            sleep_fn(interval)
+    finally:
+        conn.close()

@@ -3,3 +3,9 @@ host = "192.0.2.88"
 port = 1502
 unit_id = 71
 timeout = 3.0
+
+[sonnen]
+host = "192.0.2.89"
+port = 80
+auth_token = "REPLACE-WITH-SONNEN-API-TOKEN"
+timeout = 3.0

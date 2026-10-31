@@ -1,0 +1,5 @@
+id = "REQ-SONNEN"
+type = "Requirement"
+status = "APPROVED"
+title = "Load SonnenBatterie settings from config.toml and read or stream v2 telemetry as JSON or JSONL"
+links = ["US-2"]

@@ -13,6 +13,7 @@ dependencies = []
 
 [project.scripts]
 kostal-modbus = "kostal_modbus.cli:main"
+sonnen-battery = "kostal_modbus.sonnen_cli:main"
 
 [dependency-groups]
 dev = [

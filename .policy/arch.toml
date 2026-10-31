@@ -40,29 +40,39 @@ fix = "Import direction is cli -> logger -> sunspec -> core -> config -> model. 
 files = ["src/kostal_modbus/sunspec.py"]
 max_lines = 200
 forbid = [
-    "^\\s*(from|import)\\s+kostal_modbus\\.(cli|logger)\\b",
+    "^\\s*(from|import)\\s+kostal_modbus\\.(cli|sonnen_cli|logger|sonnen)\\b",
     "^\\s*(from|import)\\s+(sys|argparse|tomllib|subprocess)\\b",
     "\\bprint\\s*\\(",
 ]
 fix = "Import direction is cli -> logger -> sunspec -> core -> config -> model. Keep sunspec.py focused on SunSpec discovery and contiguous block decoding."
 
 [[rules]]
+files = ["src/kostal_modbus/sonnen.py"]
+max_lines = 200
+forbid = [
+    "^\\s*(from|import)\\s+kostal_modbus\\.(cli|sonnen_cli|logger|sunspec|core)\\b",
+    "^\\s*(from|import)\\s+(sys|argparse|tomllib|subprocess)\\b",
+    "\\bprint\\s*\\(",
+]
+fix = "Import direction is sonnen_cli -> logger -> sonnen -> config -> model. Keep sonnen.py focused on HTTP API v2 requests and payload decoding."
+
+[[rules]]
 files = ["src/kostal_modbus/logger.py"]
 max_lines = 150
 forbid = [
-    "^\\s*(from|import)\\s+kostal_modbus\\.cli\\b",
+    "^\\s*(from|import)\\s+kostal_modbus\\.(cli|sonnen_cli)\\b",
     "^\\s*(from|import)\\s+(sys|argparse|struct|tomllib)\\b",
     "\\bprint\\s*\\(",
 ]
-fix = "Import direction is cli -> logger -> sunspec -> core -> config -> model. Keep logger.py focused on JSONL formatting, file appending, and continuous polling."
+fix = "Import direction is cli -> logger -> sunspec/sonnen -> core -> config -> model. Keep logger.py focused on JSONL formatting, file appending, and continuous polling."
 
 [[rules]]
-files = ["src/kostal_modbus/cli.py"]
+files = ["src/kostal_modbus/cli.py", "src/kostal_modbus/sonnen_cli.py"]
 max_lines = 100
 forbid = [
-    "^\\s*(from|import)\\s+(socket|struct|tomllib)\\b",
+    "^\\s*(from|import)\\s+(socket|struct|tomllib|http)\\b",
 ]
-fix = "Keep cli.py as a thin entrypoint that delegates config loading, Modbus communication, SunSpec, and logging."
+fix = "Keep CLI modules as thin entrypoints that delegate config loading, device communication, and logging."
 
 [[rules]]
 files = ["tests/**/*.py"]

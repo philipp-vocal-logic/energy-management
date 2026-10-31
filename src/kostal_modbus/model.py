@@ -20,6 +20,16 @@ class ModbusConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class SonnenConfig:
+    """Connection parameters for a SonnenBatterie over HTTP JSON API v2."""
+
+    host: str
+    port: int = 80
+    auth_token: str = ""
+    timeout: float = 3.0
+
+
+@dataclass(frozen=True, slots=True)
 class RegisterSpec:
     """Metadata for a single KOSTAL Modbus holding register block."""
 
