@@ -1,6 +1,6 @@
 # energy-monitor
 
-Modular local CLI tools and HTTP telemetry daemon for reading, streaming, and displaying live telemetry from KOSTAL solar inverters (Modbus TCP / SunSpec) and SonnenBatterie storage systems (HTTP JSON API v2).
+Modular local CLI tools, HTTP JSON API daemon, and offline-ready web dashboard for KOSTAL solar inverters (Modbus TCP / SunSpec), SonnenBatterie storage systems (HTTP JSON API v2), and extensible energy devices.
 
 ## Configuration
 
@@ -34,7 +34,21 @@ timeout = 3.0
 
 ## Usage
 
-### KOSTAL Inverter (`kostal-modbus`)
+### Local Web Dashboard & API Daemon (`energy-daemon`)
+
+```bash
+# Run live against configured LAN devices (serves Web UI on / and JSON on /api/*)
+uv run energy-daemon --config config.toml
+
+# Expose on home LAN or run offline demo/replay mode (uses sonnen.jsonl + derived inverter curve)
+uv run energy-daemon --replay --interval 2 --port 8080
+```
+
+Read-only JSON endpoints:
+- `GET /api/devices` — Latest status, staleness timestamp, and normalized readings per device
+- `GET /api/history?since=<unix_ts>` — Bounded in-memory rolling log samples (`<device_id>.<metric>`)
+
+### KOSTAL Inverter CLI (`kostal-modbus`)
 
 ```bash
 # Read SunSpec telemetry once using config.toml
@@ -47,7 +61,7 @@ uv run kostal-modbus --sunspec --interval 5 --output telemetry.jsonl
 uv run kostal-modbus --config config.toml --address 172 --kind float32
 ```
 
-### SonnenBatterie (`sonnen-battery`)
+### SonnenBatterie CLI (`sonnen-battery`)
 
 ```bash
 # Read live SonnenBatterie power, SOC, and BMS telemetry
