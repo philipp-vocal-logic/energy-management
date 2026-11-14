@@ -22,6 +22,24 @@ class DaemonConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class UiConfig:
+    """Static dashboard build and default browser display settings."""
+
+    title: str = "Energy Monitor"
+    api_base_url: str = ""
+    base_path: str = "/"
+    poll_interval: float = 5.0
+    history_max_samples: int = 720
+    request_timeout_ms: int = 4000
+    show_summary: bool = True
+    show_chart: bool = True
+    compact_cards: bool = False
+    window_seconds: int = 3600
+    hidden_devices: tuple[str, ...] = ()
+    selected_series: tuple[str, ...] | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class DeviceSnapshot:
     """Normalized live state envelope for any configured energy device."""
 

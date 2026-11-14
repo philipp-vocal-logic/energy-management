@@ -1,7 +1,12 @@
-const REQUEST_TIMEOUT_MS = 4000;
+import { loadUiConfig } from "./prefs.js";
+
+const uiConfig = loadUiConfig();
+const API_BASE_URL = uiConfig.apiBaseUrl;
+const REQUEST_TIMEOUT_MS = uiConfig.requestTimeoutMs;
 
 async function fetchJson(path, options = {}) {
-  const response = await fetch(path, {
+  const url = `${API_BASE_URL}${path}`;
+  const response = await fetch(url, {
     headers: { Accept: "application/json", ...options.headers },
     cache: "no-store",
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),

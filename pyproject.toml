@@ -18,6 +18,7 @@ dependencies = [
 kostal-modbus = "energy_monitor.cli:kostal_main"
 sonnen-battery = "energy_monitor.cli:sonnen_main"
 energy-daemon = "energy_monitor.cli:daemon_main"
+energy-ui-build = "energy_monitor.ui_build:main"
 
 [dependency-groups]
 dev = [

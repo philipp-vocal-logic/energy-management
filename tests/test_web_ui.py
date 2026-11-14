@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 
 from starlette.testclient import TestClient
 from trace_check import trace
@@ -14,6 +16,7 @@ from energy_monitor.api import create_app
 from energy_monitor.devices.replay import build_replay_adapters
 from energy_monitor.model import CallbackSession, DaemonConfig, PollSession, ReadingValue
 from energy_monitor.store import RollingStore
+from energy_monitor.ui_build import main as ui_build_main
 
 ASSET_ATTR_PATTERN = re.compile(r"""(?:href|src)=["']([^"']+)["']""")
 ES_IMPORT_PATTERN = re.compile(r"""from\s+["']([^"']+)["']""")
@@ -115,3 +118,97 @@ def test_dashboard_root_and_all_local_modules_resolve_offline() -> None:
 
         app_js = client.get("/js/app.js").text
         assert "markDaemonOffline" in app_js
+
+
+@trace("REQ-UI")
+def test_build_ui_dist_from_system_config_strips_secrets_and_bakes_settings(tmp_path: Path) -> None:
+    cfg_path = tmp_path / "config.toml"
+    cfg_path.write_text(
+        "[daemon]\n"
+        "poll_interval = 3.0\n"
+        "history_max_samples = 240\n"
+        "[devices.sonnen]\n"
+        'driver = "sonnen"\n'
+        'host = "192.0.2.89"\n'
+        'auth_token = "SECRET-TOKEN-123"\n'
+        "[ui]\n"
+        'title = "Home Solar Monitor"\n'
+        'api_base_url = "http://192.0.2.10:8080/"\n'
+        'base_path = "./"\n'
+        "show_summary = false\n"
+        "compact_cards = true\n"
+        "window_seconds = 1800\n"
+        'hidden_devices = ["kostal"]\n'
+        'selected_series = ["sonnen.usoc"]\n',
+        encoding="utf-8",
+    )
+    dist_dir = tmp_path / "dist"
+    exit_code = ui_build_main(["--config", str(cfg_path), "--output", str(dist_dir)])
+    assert exit_code == 0
+    assert (dist_dir / "vendor" / "uPlot.iife.min.js").is_file()
+    assert (dist_dir / "css" / "dashboard.css").is_file()
+    assert (dist_dir / "js" / "app.js").is_file()
+
+    built_html = (dist_dir / "index.html").read_text(encoding="utf-8")
+    built_json = (dist_dir / "ui-config.json").read_text(encoding="utf-8")
+    assert "SECRET-TOKEN-123" not in built_html
+    assert "SECRET-TOKEN-123" not in built_json
+    assert "<title>Home Solar Monitor</title>" in built_html
+    assert '<h1 class="topbar-title">Home Solar Monitor</h1>' in built_html
+    assert 'src="./js/app.js"' in built_html
+    assert 'href="./css/dashboard.css"' in built_html
+    assert 'value="240"' in built_html
+    assert "0 / 240 samples buffered" in built_html
+
+    script_match = re.search(
+        r'<script id="ui-config" type="application/json">(.*?)</script>', built_html
+    )
+    assert script_match is not None
+    baked = json.loads(script_match.group(1))
+    assert baked == json.loads(built_json)
+    assert baked == {
+        "title": "Home Solar Monitor",
+        "apiBaseUrl": "http://192.0.2.10:8080",
+        "basePath": "./",
+        "pollInterval": 3.0,
+        "historyMaxSamples": 240,
+        "requestTimeoutMs": 4000,
+        "defaults": {
+            "showSummary": False,
+            "showChart": True,
+            "compactCards": True,
+            "windowSeconds": 1800,
+            "hiddenDevices": ["kostal"],
+            "selectedSeries": ["sonnen.usoc"],
+        },
+    }
+
+
+@trace("REQ-UI")
+def test_build_ui_dist_supports_ui_only_config_cli_overrides_and_errors(tmp_path: Path) -> None:
+    ui_only = tmp_path / "ui.toml"
+    ui_only.write_text(
+        '[daemon]\npoll_interval = 2.0\n[ui]\ntitle = "Solar <Test>"\nbase_path = "energy"\n',
+        encoding="utf-8",
+    )
+    dist_dir = tmp_path / "dist"
+    exit_code = ui_build_main(
+        [
+            "--config",
+            str(ui_only),
+            "--output",
+            str(dist_dir),
+            "--api-base-url",
+            "https://monitor.local/api-root/",
+        ]
+    )
+    assert exit_code == 0
+    built_html = (dist_dir / "index.html").read_text(encoding="utf-8")
+    assert "<title>Solar &lt;Test&gt;</title>" in built_html
+    assert "\\u003cTest>" in built_html
+    assert 'src="/energy/js/app.js"' in built_html
+
+    bad_cfg = tmp_path / "bad.toml"
+    bad_cfg.write_text("[ui]\nunknown_option = true\n", encoding="utf-8")
+    assert ui_build_main(["--config", str(bad_cfg), "--output", str(dist_dir)]) == 2
+    assert ui_build_main(["--config", str(tmp_path / "missing.toml")]) == 2

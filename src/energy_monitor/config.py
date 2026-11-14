@@ -14,7 +14,7 @@ from energy_monitor.devices.modbus import ModbusConfig
 from energy_monitor.devices.sonnen import SonnenConfig
 from energy_monitor.model import DaemonConfig
 
-ALLOWED_ROOT_KEYS = frozenset({"daemon", "devices"})
+ALLOWED_ROOT_KEYS = frozenset({"daemon", "devices", "ui"})
 ALLOWED_DAEMON_KEYS = frozenset({"host", "port", "poll_interval", "history_max_samples"})
 ALLOWED_KOSTAL_KEYS = frozenset(
     {"driver", "label", "host", "port", "unit_id", "sunspec", "timeout"}
@@ -75,7 +75,8 @@ def _require_bool(raw: Mapping[str, Any], key: str, section: str, default: bool)
     return part
 
 
-def _parse_daemon(raw_daemon: Any) -> DaemonConfig:
+def parse_daemon_section(raw_daemon: Any) -> DaemonConfig:
+    """Parse and validate an optional [daemon] TOML table."""
     if raw_daemon is None:
         return DaemonConfig()
     if not isinstance(raw_daemon, dict):
@@ -138,10 +139,12 @@ def parse_system_config(text: str) -> SystemConfig:
     """Parse and validate a TOML configuration string into a SystemConfig."""
     parsed = tomllib.loads(text)
     _check_unknown_keys(parsed, ALLOWED_ROOT_KEYS, "root")
-    daemon = _parse_daemon(parsed.get("daemon"))
+    daemon = parse_daemon_section(parsed.get("daemon"))
     raw_devices = parsed.get("devices")
     if not isinstance(raw_devices, dict) or not raw_devices:
         raise ValueError("missing non-empty '[devices]' table in configuration")
+    if "ui" in parsed and not isinstance(parsed["ui"], dict):
+        raise ValueError("'[ui]' must be a table")
     devices = tuple(_parse_device_entry(dev_id, entry) for dev_id, entry in raw_devices.items())
     return SystemConfig(daemon=daemon, devices=devices)
 

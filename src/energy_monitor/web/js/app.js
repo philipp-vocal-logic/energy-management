@@ -2,9 +2,10 @@ import { clearHistoryBuffer, requestState, updateHistoryConfig } from "./api.js"
 import { DeviceGridController, SummaryStripController } from "./cards.js";
 import { RollingChart } from "./chart.js";
 import { createStatusPill, el } from "./components.js";
-import { loadPrefs, savePrefs } from "./prefs.js";
+import { loadPrefs, loadUiConfig, savePrefs } from "./prefs.js";
 
-const DEFAULT_POLL_MS = 5000;
+const uiConfig = loadUiConfig();
+const DEFAULT_POLL_MS = Math.max(1000, Math.round(uiConfig.pollInterval * 1000));
 
 const summaryCtrl = new SummaryStripController(document.getElementById("energy-summary"));
 const gridCtrl = new DeviceGridController(document.getElementById("device-grid"));
@@ -29,12 +30,13 @@ const deviceTogglesEl = document.getElementById("device-toggles");
 const chart = new RollingChart(
   document.getElementById("history-chart"),
   document.getElementById("chart-empty"),
-  document.getElementById("chart-meta")
+  document.getElementById("chart-meta"),
+  uiConfig.historyMaxSamples
 );
 
-let prefs = loadPrefs();
+let prefs = loadPrefs(uiConfig.defaults);
 let pollIntervalMs = DEFAULT_POLL_MS;
-let pollSec = 5;
+let pollSec = uiConfig.pollInterval;
 let lastRevision = null;
 let lastDevices = [];
 let lastServerTs = Date.now() / 1000;
@@ -60,6 +62,12 @@ function setDaemonState(online, message) {
 }
 
 function applyPrefsToControls() {
+  if (uiConfig.title) {
+    document.title = uiConfig.title;
+    const heading = document.querySelector(".topbar-title");
+    if (heading) heading.textContent = uiConfig.title;
+  }
+  bufferInputEl.value = String(uiConfig.historyMaxSamples);
   toggleSummaryEl.checked = prefs.showSummary;
   toggleChartEl.checked = prefs.showChart;
   toggleCompactEl.checked = prefs.compactCards;
