@@ -1,26 +1,35 @@
 const REQUEST_TIMEOUT_MS = 4000;
 
-async function getJson(path) {
+async function fetchJson(path, options = {}) {
   const response = await fetch(path, {
-    method: "GET",
-    headers: { Accept: "application/json" },
+    headers: { Accept: "application/json", ...options.headers },
     cache: "no-store",
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    ...options,
   });
+  const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(`HTTP ${response.status} on ${path}`);
+    throw new Error(payload.error || `HTTP ${response.status} on ${path}`);
   }
-  return response.json();
+  return payload;
 }
 
-export function requestDevices() {
-  return getJson("/api/devices");
+export function requestState(sinceTimestamp = null, revision = null) {
+  const params = new URLSearchParams();
+  if (sinceTimestamp !== null) params.set("since", String(sinceTimestamp));
+  if (revision !== null) params.set("rev", String(revision));
+  const query = params.toString();
+  return fetchJson(query ? `/api/state?${query}` : "/api/state");
 }
 
-export function requestHistory(sinceTimestamp = null) {
-  if (sinceTimestamp === null) {
-    return getJson("/api/history");
-  }
-  const encoded = encodeURIComponent(String(sinceTimestamp));
-  return getJson(`/api/history?since=${encoded}`);
+export function updateHistoryConfig(maxSamples) {
+  return fetchJson("/api/history/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ max_samples: maxSamples }),
+  });
+}
+
+export function clearHistoryBuffer() {
+  return fetchJson("/api/history/clear", { method: "POST" });
 }

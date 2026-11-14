@@ -15,14 +15,71 @@
           <h1 class="topbar-title">Energy Monitor</h1>
           <p class="topbar-subtitle" id="sync-meta">Connecting to local telemetry daemon…</p>
         </div>
-        <div id="daemon-status"></div>
+        <div class="topbar-actions">
+          <button id="pause-toggle" type="button" class="outline secondary compact-btn">
+            Pause
+          </button>
+          <div id="daemon-status"></div>
+        </div>
       </header>
+
+      <details id="view-settings" class="settings-panel">
+        <summary>Display &amp; Rolling Log Settings</summary>
+        <div class="settings-grid">
+          <section>
+            <h3>Screen Elements</h3>
+            <label><input type="checkbox" id="toggle-summary" /> System Summary Strip</label>
+            <label><input type="checkbox" id="toggle-chart" /> Rolling Telemetry Chart</label>
+            <label><input type="checkbox" id="toggle-compact" /> Compact Cards (hide raw tables)</label>
+            <div class="settings-subblock">
+              <strong class="settings-label">Visible Devices</strong>
+              <div id="device-toggles" class="checkbox-list"></div>
+            </div>
+          </section>
+
+          <section>
+            <h3>Rolling Log</h3>
+            <label class="inline-field">
+              Chart Window
+              <select id="rolling-window">
+                <option value="900">Last 15 min</option>
+                <option value="1800">Last 30 min</option>
+                <option value="3600">Last 1 hour</option>
+                <option value="0">All buffered</option>
+              </select>
+            </label>
+            <form id="buffer-form" class="inline-form">
+              <label class="inline-field">
+                Daemon Buffer (samples)
+                <input id="buffer-max-samples" type="number" min="10" max="10000" step="10" value="720" />
+              </label>
+              <div class="inline-btn-row">
+                <button type="submit" class="compact-btn">Apply</button>
+                <button id="clear-history-btn" type="button" class="outline secondary compact-btn">
+                  Clear Log
+                </button>
+              </div>
+              <small id="buffer-usage" class="muted-text">0 / 720 samples buffered</small>
+            </form>
+          </section>
+
+          <section>
+            <div class="series-header">
+              <h3>Chart Series</h3>
+              <button id="series-auto-btn" type="button" class="outline secondary compact-btn">
+                Auto
+              </button>
+            </div>
+            <div id="series-picker" class="checkbox-list series-list"></div>
+          </section>
+        </div>
+      </details>
 
       <div id="daemon-banner" class="alert-banner" hidden role="alert"></div>
 
       <section id="energy-summary" class="summary-strip" aria-label="System Power Summary"></section>
 
-      <article class="chart-panel">
+      <article id="chart-panel" class="chart-panel">
         <header class="panel-header">
           <div>
             <h2 class="panel-title">Rolling Telemetry</h2>
