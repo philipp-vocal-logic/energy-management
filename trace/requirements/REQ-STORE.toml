@@ -1,0 +1,5 @@
+id = "REQ-STORE"
+type = "Requirement"
+status = "APPROVED"
+title = "Maintain thread-safe latest device snapshots and a bounded FIFO rolling history buffer supporting delta queries"
+links = ["US-3"]

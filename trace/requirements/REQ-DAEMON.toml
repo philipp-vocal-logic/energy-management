@@ -1,0 +1,5 @@
+id = "REQ-DAEMON"
+type = "Requirement"
+status = "APPROVED"
+title = "Poll each device in an isolated background loop with reconnect backoff and serve /api/devices and /api/history without exposing secrets"
+links = ["US-3"]
