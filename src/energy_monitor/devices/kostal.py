@@ -1,14 +1,25 @@
-"""SunSpec model discovery and contiguous block decoding (Models 1, 113, 160)."""
+"""KOSTAL solar inverter SunSpec block decoding and persistent Modbus TCP adapter."""
 
 from __future__ import annotations
 
 import math
 import socket
 import struct
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 
-from kostal_modbus.core import read_holding_bytes
-from kostal_modbus.model import ModbusConfig, decode_cdab_float32, decode_string, decode_uint16
+from energy_monitor.devices.modbus import (
+    DEFAULT_REGISTERS,
+    ModbusConfig,
+    RegisterSpec,
+    decode_cdab_float32,
+    decode_string,
+    decode_uint16,
+    read_holding_bytes,
+    read_registers_on_socket,
+)
+from energy_monitor.model import CallbackSession, PollSession, ReadingValue
 
 SUNSPEC_BASE = 40000
 SUNSPEC_MAGIC = b"SunS"
@@ -32,6 +43,16 @@ MODEL_113_FLOATS: tuple[tuple[str, int, str], ...] = (
     ("cabinet_celsius", 38, "C"),
     ("heatsink_celsius", 40, "C"),
 )
+
+
+@dataclass(frozen=True, slots=True)
+class KostalConfig:
+    """Configuration for a KOSTAL inverter device instance."""
+
+    device_id: str
+    label: str
+    modbus: ModbusConfig
+    sunspec: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,7 +83,7 @@ def discover_sunspec_blocks(
     return blocks
 
 
-def decode_model_1(payload: bytes) -> dict[str, float | int | str]:
+def decode_model_1(payload: bytes) -> dict[str, ReadingValue]:
     """Decode SunSpec Model 1 (Common) block into manufacturer, model, version, and serial."""
     if len(payload) < 130:
         raise ValueError(f"Model 1 requires at least 130 bytes, got {len(payload)}")
@@ -75,11 +96,11 @@ def decode_model_1(payload: bytes) -> dict[str, float | int | str]:
     }
 
 
-def decode_model_113(payload: bytes) -> dict[str, float | int | str]:
+def decode_model_113(payload: bytes) -> dict[str, ReadingValue]:
     """Decode SunSpec Model 113 (Three-Phase Float Inverter) contiguous payload."""
     if len(payload) < 120:
         raise ValueError(f"Model 113 requires 120 bytes, got {len(payload)}")
-    readings: dict[str, float | int | str] = {}
+    readings: dict[str, ReadingValue] = {}
     for name, reg_offset, _ in MODEL_113_FLOATS:
         byte_offset = reg_offset * 2
         number = decode_cdab_float32(payload[byte_offset : byte_offset + 4])
@@ -93,7 +114,7 @@ def decode_model_113(payload: bytes) -> dict[str, float | int | str]:
 
 def _decode_mppt_module(
     chunk: bytes, scale_factors: tuple[int, int, int]
-) -> dict[str, float | int | str]:
+) -> dict[str, ReadingValue]:
     module_id = decode_uint16(chunk[0:2])
     raw_values = struct.unpack(">3H", chunk[18:24])
     labels = ("current", "voltage", "power")
@@ -104,13 +125,13 @@ def _decode_mppt_module(
     }
 
 
-def decode_model_160(payload: bytes) -> dict[str, float | int | str]:
+def decode_model_160(payload: bytes) -> dict[str, ReadingValue]:
     """Decode SunSpec Model 160 (Multiple MPPT Inverter Extension) contiguous payload."""
     if len(payload) < 16:
         raise ValueError(f"Model 160 header requires 16 bytes, got {len(payload)}")
     dca_sf, dcv_sf, dcw_sf, _ = struct.unpack(">4h", payload[0:8])
     module_count = decode_uint16(payload[12:14])
-    readings: dict[str, float | int | str] = {}
+    readings: dict[str, ReadingValue] = {}
     for num in range(module_count):
         base = (8 + num * 20) * 2
         if base + 40 <= len(payload):
@@ -124,10 +145,10 @@ def read_sunspec_snapshot(
     sock: socket.socket,
     unit_id: int,
     blocks: dict[int, SunSpecBlock],
-    static_identity: dict[str, float | int | str] | None = None,
-) -> dict[str, float | int | str]:
+    static_identity: dict[str, ReadingValue] | None = None,
+) -> dict[str, ReadingValue]:
     """Read SunSpec telemetry using 1 contiguous read per active model (113 and 160)."""
-    readings: dict[str, float | int | str] = dict(static_identity or {})
+    readings: dict[str, ReadingValue] = dict(static_identity or {})
     if 113 in blocks:
         blk = blocks[113]
         readings.update(
@@ -141,16 +162,35 @@ def read_sunspec_snapshot(
     return readings
 
 
-def read_sunspec_telemetry(connection: ModbusConfig) -> dict[str, float | int | str]:
-    """Connect, discover SunSpec models, read static Model 1 + dynamic Models 113 & 160."""
-    with socket.create_connection(
-        (connection.host, connection.port), timeout=connection.timeout
-    ) as sock:
-        blocks = discover_sunspec_blocks(sock, connection.unit_id)
-        identity: dict[str, float | int | str] = {}
-        if 1 in blocks:
-            blk = blocks[1]
-            identity = decode_model_1(
-                read_holding_bytes(sock, connection.unit_id, blk.address, blk.length)
+@dataclass(frozen=True, slots=True)
+class KostalAdapter:
+    """DeviceAdapter reading KOSTAL telemetry over a persistent Modbus TCP socket."""
+
+    device_id: str
+    label: str
+    connection: ModbusConfig
+    sunspec: bool = True
+    registers: Sequence[RegisterSpec] = DEFAULT_REGISTERS
+    kind: str = "inverter"
+
+    @contextmanager
+    def connect(self) -> Iterator[PollSession]:
+        """Connect TCP socket once and yield either a SunSpec or holding-register session."""
+        unit_id = self.connection.unit_id
+        with socket.create_connection(
+            (self.connection.host, self.connection.port), timeout=self.connection.timeout
+        ) as sock:
+            if not self.sunspec:
+                yield CallbackSession(
+                    lambda: read_registers_on_socket(sock, unit_id, self.registers)
+                )
+                return
+            blocks = discover_sunspec_blocks(sock, unit_id)
+            identity = (
+                decode_model_1(
+                    read_holding_bytes(sock, unit_id, blocks[1].address, blocks[1].length)
+                )
+                if 1 in blocks
+                else {}
             )
-        return read_sunspec_snapshot(sock, connection.unit_id, blocks, identity)
+            yield CallbackSession(lambda: read_sunspec_snapshot(sock, unit_id, blocks, identity))

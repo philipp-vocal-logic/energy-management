@@ -1,11 +1,23 @@
-[modbus]
+[daemon]
+host = "127.0.0.1"
+port = 8080
+poll_interval = 5.0
+history_max_samples = 720
+
+[devices.kostal]
+driver = "kostal"
+label = "KOSTAL Inverter"
 host = "192.0.2.88"
 port = 1502
 unit_id = 71
+sunspec = true
 timeout = 3.0
 
-[sonnen]
+[devices.sonnen]
+driver = "sonnen"
+label = "SonnenBatterie"
 host = "192.0.2.89"
 port = 80
 auth_token = "REPLACE-WITH-SONNEN-API-TOKEN"
+include_battery = true
 timeout = 3.0

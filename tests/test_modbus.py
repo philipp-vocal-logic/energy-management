@@ -13,19 +13,22 @@ from pathlib import Path
 import pytest
 from trace_check import trace
 
-from kostal_modbus.cli import main
-from kostal_modbus.config import load_config, parse_config
-from kostal_modbus.core import build_read_request, parse_read_response, read_telemetry
-from kostal_modbus.logger import append_jsonl_file, format_jsonl_record, stream_jsonl_records
-from kostal_modbus.model import (
+from energy_monitor.cli import kostal_main
+from energy_monitor.config import load_system_config, parse_system_config, select_kostal_config
+from energy_monitor.devices.kostal import KostalAdapter, KostalConfig
+from energy_monitor.devices.modbus import (
     ModbusConfig,
     RegisterSpec,
+    build_read_request,
     decode_cdab_float32,
     decode_cdab_uint32,
     decode_register,
     decode_string,
     decode_uint16,
+    parse_read_response,
+    read_telemetry,
 )
+from energy_monitor.logger import append_jsonl_file, format_jsonl_record, stream_adapter_jsonl
 
 
 def _encode_cdab_float32(number: float) -> bytes:
@@ -34,11 +37,19 @@ def _encode_cdab_float32(number: float) -> bytes:
 
 
 def _write_config(
-    directory: Path, host: str, port: int, unit_id: int = 71, timeout: float = 1.0
+    directory: Path,
+    host: str,
+    port: int,
+    unit_id: int = 71,
+    timeout: float = 1.0,
+    sunspec: bool = False,
 ) -> Path:
     path = directory / "config.toml"
+    sunspec_flag = "true" if sunspec else "false"
     path.write_text(
-        f'[modbus]\nhost = "{host}"\nport = {port}\nunit_id = {unit_id}\ntimeout = {timeout}\n',
+        f'[devices.kostal]\ndriver = "kostal"\nlabel = "Roof Inverter"\n'
+        f'host = "{host}"\nport = {port}\nunit_id = {unit_id}\n'
+        f"sunspec = {sunspec_flag}\ntimeout = {timeout}\n",
         encoding="utf-8",
     )
     return path
@@ -126,18 +137,27 @@ def test_build_and_parse_modbus_frames() -> None:
 @trace("REQ-CLI")
 def test_parse_and_load_config_validates_fields(tmp_path: Path) -> None:
     cfg_path = _write_config(tmp_path, "192.0.2.88", 1502, unit_id=71, timeout=2.5)
-    assert load_config(cfg_path) == ModbusConfig("192.0.2.88", 1502, 71, 2.5)
+    selected = select_kostal_config(load_system_config(cfg_path))
+    assert selected == KostalConfig(
+        device_id="kostal",
+        label="Roof Inverter",
+        modbus=ModbusConfig("192.0.2.88", 1502, 71, 2.5),
+        sunspec=False,
+    )
 
-    with pytest.raises(ValueError, match=r"missing '\[modbus\]' table"):
-        parse_config("")
+    with pytest.raises(ValueError, match=r"missing non-empty '\[devices\]' table"):
+        parse_system_config("")
     with pytest.raises(ValueError, match="unknown keys"):
-        parse_config('[modbus]\nhost = "127.0.0.1"\nport = 1502\nunit_id = 71\nextra = 1\n')
-    with pytest.raises(ValueError, match=r"'modbus\.host'"):
-        parse_config('[modbus]\nhost = ""\nport = 1502\nunit_id = 71\n')
-    with pytest.raises(ValueError, match=r"'modbus\.port'"):
-        parse_config('[modbus]\nhost = "127.0.0.1"\nport = 70000\nunit_id = 71\n')
-    with pytest.raises(ValueError, match=r"'modbus\.timeout'"):
-        parse_config('[modbus]\nhost = "127.0.0.1"\nport = 1502\nunit_id = 71\ntimeout = 0\n')
+        parse_system_config(
+            '[devices.k]\ndriver = "kostal"\nhost = "127.0.0.1"\n'
+            "port = 1502\nunit_id = 71\nextra = 1\n"
+        )
+    with pytest.raises(ValueError, match=r"'devices\.k\.host'"):
+        parse_system_config('[devices.k]\ndriver = "kostal"\nhost = ""\n')
+    with pytest.raises(ValueError, match=r"'devices\.k\.port'"):
+        parse_system_config('[devices.k]\ndriver = "kostal"\nhost = "127.0.0.1"\nport = 70000\n')
+    with pytest.raises(ValueError, match=r"'devices\.k\.timeout'"):
+        parse_system_config('[devices.k]\ndriver = "kostal"\nhost = "127.0.0.1"\ntimeout = 0\n')
 
 
 @trace("REQ-CLI")
@@ -148,7 +168,7 @@ def test_cli_reads_from_config_file(
     responses = {152: _encode_cdab_float32(50.02)}
     with _mock_modbus_server(responses) as (host, port):
         cfg_path = _write_config(tmp_path, host, port)
-        code = main(["--config", str(cfg_path), "--address", "152", "--json"])
+        code = kostal_main(["--config", str(cfg_path), "--address", "152", "--json"])
     assert code == 0
     captured = json.loads(capsys.readouterr().out)
     assert captured == {"register_152": 50.02}
@@ -164,12 +184,12 @@ def test_cli_handles_config_and_connection_failures(
         readings = read_telemetry(ModbusConfig(host, port, 71), specs)
     assert readings == {"grid_frequency": 50.0}
 
-    missing_code = main(["--config", str(tmp_path / "missing.toml")])
+    missing_code = kostal_main(["--config", str(tmp_path / "missing.toml")])
     assert missing_code == 2
     assert "[ERR_CONFIG]" in capsys.readouterr().err
 
     unreachable_cfg = _write_config(tmp_path, "127.0.0.1", 1, timeout=0.1)
-    conn_code = main(["--config", str(unreachable_cfg), "--address", "152"])
+    conn_code = kostal_main(["--config", str(unreachable_cfg), "--address", "152"])
     assert conn_code == 1
     assert "[ERR_MODBUS]" in capsys.readouterr().err
 
@@ -186,14 +206,17 @@ def test_format_and_append_jsonl_records(tmp_path: Path) -> None:
     assert len(lines) == 2
 
     specs = (RegisterSpec("grid_frequency", 152, 2, "float32", "Hz"),)
+    adapter = KostalAdapter(
+        device_id="kostal",
+        label="KOSTAL",
+        connection=ModbusConfig("127.0.0.1", 1502, 71),
+        sunspec=False,
+        registers=specs,
+    )
     with pytest.raises(ValueError, match="interval must be positive"):
-        next(stream_jsonl_records(ModbusConfig("127.0.0.1", 1502, 71), specs, interval=0))
+        next(stream_adapter_jsonl(adapter, interval=0))
     with pytest.raises(ValueError, match="max_samples must be at least 1"):
-        next(
-            stream_jsonl_records(
-                ModbusConfig("127.0.0.1", 1502, 71), specs, interval=1.0, max_samples=0
-            )
-        )
+        next(stream_adapter_jsonl(adapter, interval=1.0, max_samples=0))
 
 
 @trace("REQ-LOG")
@@ -202,7 +225,7 @@ def test_cli_continuous_logging_writes_jsonl_file(tmp_path: Path) -> None:
     log_file = tmp_path / "inverter.jsonl"
     with _mock_modbus_server(responses, accepts=1) as (host, port):
         cfg_path = _write_config(tmp_path, host, port)
-        code = main(
+        code = kostal_main(
             [
                 "--config",
                 str(cfg_path),

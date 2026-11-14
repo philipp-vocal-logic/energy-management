@@ -13,8 +13,8 @@ from pathlib import Path
 import pytest
 from trace_check import trace
 
-from kostal_modbus.cli import main
-from kostal_modbus.sunspec import (
+from energy_monitor.cli import kostal_main
+from energy_monitor.devices.kostal import (
     SunSpecBlock,
     decode_model_1,
     decode_model_113,
@@ -56,10 +56,8 @@ def _make_model_160_payload() -> bytes:
     buf = bytearray(136)
     buf[0:8] = struct.pack(">4h", -2, -1, 0, 0)
     buf[12:14] = struct.pack(">H", 2)
-    # MPPT 1 at reg offset 8 (byte 16)
     buf[16:18] = struct.pack(">H", 1)
     buf[34:40] = struct.pack(">3H", 139, 4211, 585)
-    # MPPT 2 at reg offset 28 (byte 56) with unimplemented current 0xFFFF
     buf[56:58] = struct.pack(">H", 2)
     buf[74:80] = struct.pack(">3H", 0xFFFF, 5163, 714)
     return bytes(buf)
@@ -151,10 +149,11 @@ def test_discover_and_stream_sunspec_over_persistent_socket(
 
     with _mock_sunspec_server() as (host, port):
         cfg.write_text(
-            f'[modbus]\nhost = "{host}"\nport = {port}\nunit_id = 71\ntimeout = 1.0\n',
+            f'[devices.kostal]\ndriver = "kostal"\nhost = "{host}"\n'
+            f"port = {port}\nunit_id = 71\nsunspec = true\ntimeout = 1.0\n",
             encoding="utf-8",
         )
-        code = main(
+        code = kostal_main(
             [
                 "--config",
                 str(cfg),
