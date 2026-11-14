@@ -1,0 +1,5 @@
+id = "US-3"
+type = "Story"
+status = "APPROVED"
+title = "Serve live multi-device telemetry and short rolling history via a local HTTP API daemon"
+description = "Poll configured energy devices independently with automatic reconnect, maintain a bounded in-memory rolling history buffer, and expose read-only JSON endpoints plus offline replay mode."

@@ -1,0 +1,5 @@
+id = "REQ-REPLAY"
+type = "Requirement"
+status = "APPROVED"
+title = "Provide deterministic replay device adapters for local daemon execution without live LAN hardware"
+links = ["US-3"]
