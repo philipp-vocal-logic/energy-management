@@ -50,6 +50,17 @@ forbid = [
 fix = "Keep devices/sonnen.py focused on Sonnen HTTP API v2 requests, decoding, and SonnenAdapter."
 
 [[rules]]
+files = ["src/energy_monitor/devices/replay.py"]
+max_lines = 160
+forbid = [
+    "^\\s*(from|import)\\s+energy_monitor\\.(cli|api|poller|store|logger|config)\\b",
+    "^\\s*(from|import)\\s+energy_monitor\\.devices\\.(modbus|kostal|sonnen)\\b",
+    "^\\s*(from|import)\\s+(sys|argparse|tomllib|socket|http|subprocess|starlette|uvicorn)\\b",
+    "\\bprint\\s*\\(",
+]
+fix = "Keep devices/replay.py pure and free of network IO, daemon state, and CLI parsing."
+
+[[rules]]
 files = ["src/energy_monitor/devices/__init__.py"]
 max_lines = 80
 forbid = [
@@ -68,6 +79,36 @@ forbid = [
     "\\bprint\\s*\\(",
 ]
 fix = "Keep config.py limited to parsing and validating TOML into typed configuration dataclasses."
+
+[[rules]]
+files = ["src/energy_monitor/store.py"]
+max_lines = 150
+forbid = [
+    "^\\s*(from|import)\\s+energy_monitor\\.(cli|api|poller|logger|config|devices)\\b",
+    "^\\s*(from|import)\\s+(sys|argparse|tomllib|socket|http|subprocess|starlette|uvicorn)\\b",
+    "\\bprint\\s*\\(",
+]
+fix = "Keep store.py device-agnostic: depend only on model.py and stdlib synchronization/deque primitives."
+
+[[rules]]
+files = ["src/energy_monitor/poller.py"]
+max_lines = 140
+forbid = [
+    "^\\s*(from|import)\\s+energy_monitor\\.(cli|api|logger|config|devices)\\b",
+    "^\\s*(from|import)\\s+(sys|argparse|tomllib|socket|http|subprocess|starlette|uvicorn)\\b",
+    "\\bprint\\s*\\(",
+]
+fix = "Keep poller.py device-agnostic: depend only on model.py and store.py."
+
+[[rules]]
+files = ["src/energy_monitor/api.py"]
+max_lines = 150
+forbid = [
+    "^\\s*(from|import)\\s+energy_monitor\\.(cli|logger|config|devices)\\b",
+    "^\\s*(from|import)\\s+(sys|argparse|tomllib|socket|http|subprocess|uvicorn)\\b",
+    "\\bprint\\s*\\(",
+]
+fix = "Keep api.py focused on Starlette HTTP routes, StaticFiles mount, and lifespan wiring over store/poller."
 
 [[rules]]
 files = ["src/energy_monitor/logger.py"]
