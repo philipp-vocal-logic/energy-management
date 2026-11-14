@@ -101,3 +101,17 @@ def test_dashboard_root_and_all_local_modules_resolve_offline() -> None:
         assert devices_resp.status_code == 200
         ids = [entry["id"] for entry in devices_resp.json()["devices"]]
         assert ids == ["kostal", "sonnen", "wallbox"]
+
+        # Verify outage gap-splitting and unavailable-state handlers are served cleanly
+        chart_js = client.get("/js/chart.js").text
+        assert "export function resolveGapThreshold" in chart_js
+        assert "export function buildColumnarMatrix" in chart_js
+        assert "setConnectionState(" in chart_js
+        assert "trailingTimestamp" in chart_js
+
+        cards_js = client.get("/js/cards.js").text
+        assert "daemonOnline" in cards_js
+        assert "maskUnavailableReadings" in cards_js
+
+        app_js = client.get("/js/app.js").text
+        assert "markDaemonOffline" in app_js

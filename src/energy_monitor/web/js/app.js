@@ -38,6 +38,7 @@ let pollSec = 5;
 let lastRevision = null;
 let lastDevices = [];
 let lastServerTs = Date.now() / 1000;
+let daemonOnline = true;
 let paused = false;
 let timerHandle = null;
 let syncInFlight = false;
@@ -111,12 +112,28 @@ function syncSeriesPickerCheckboxes() {
   seriesPickerEl.replaceChildren(...nodes);
 }
 
-function renderDevicesAndSummary() {
-  summaryCtrl.sync(lastDevices, prefs.showSummary);
-  gridCtrl.sync(lastDevices, lastServerTs, pollSec, {
+function renderDevicesAndSummary(serverTs = null) {
+  const effectiveServerTs =
+    serverTs ?? (daemonOnline ? lastServerTs : Math.max(lastServerTs, Date.now() / 1000));
+  summaryCtrl.sync(lastDevices, prefs.showSummary, daemonOnline);
+  gridCtrl.sync(lastDevices, effectiveServerTs, pollSec, {
     compact: prefs.compactCards,
     hiddenDevices: prefs.hiddenDevices,
+    daemonOnline,
   });
+}
+
+function markDaemonOffline(message) {
+  daemonOnline = false;
+  const nowTs = Math.max(lastServerTs, Date.now() / 1000);
+  setDaemonState(false, message);
+  chart.setConnectionState({
+    daemonOnline: false,
+    pollInterval: pollSec,
+    serverTimestamp: nowTs,
+    paused,
+  });
+  renderDevicesAndSummary(nowTs);
 }
 
 function updateBufferUsage(maxSamples) {
@@ -130,6 +147,7 @@ function updateBufferUsage(maxSamples) {
 }
 
 function applyStatePayload(payload) {
+  daemonOnline = true;
   lastServerTs =
     typeof payload.server_timestamp === "number" ? payload.server_timestamp : Date.now() / 1000;
   lastRevision = typeof payload.revision === "number" ? payload.revision : lastRevision;
@@ -141,12 +159,23 @@ function applyStatePayload(payload) {
         : pollSec;
     pollIntervalMs = Math.max(1000, Math.round(pollSec * 1000));
     lastDevices = Array.isArray(payload.devices) ? payload.devices : lastDevices;
+    chart.setConnectionState(
+      { daemonOnline: true, pollInterval: pollSec, serverTimestamp: lastServerTs, paused },
+      { render: false }
+    );
     chart.appendSamples(payload.samples ?? []);
     syncDeviceToggleCheckboxes(lastDevices);
     syncSeriesPickerCheckboxes();
+  } else {
+    chart.setConnectionState({
+      daemonOnline: true,
+      pollInterval: pollSec,
+      serverTimestamp: lastServerTs,
+      paused,
+    });
   }
 
-  renderDevicesAndSummary();
+  renderDevicesAndSummary(lastServerTs);
   updateBufferUsage(payload.history_max_samples);
 
   const clockStr = new Date(lastServerTs * 1000).toLocaleTimeString();
@@ -161,7 +190,7 @@ async function syncOnce() {
     const payload = await requestState(chart.lastTimestamp(), lastRevision);
     applyStatePayload(payload);
   } catch (failure) {
-    setDaemonState(false, failure instanceof Error ? failure.message : String(failure));
+    markDaemonOffline(failure instanceof Error ? failure.message : String(failure));
   } finally {
     syncInFlight = false;
   }
@@ -217,8 +246,16 @@ pauseBtn.addEventListener("click", async () => {
   pauseBtn.textContent = paused ? "Resume" : "Pause";
   if (paused) {
     scheduleNext();
-    setDaemonState(true, "Live updates paused by user");
+    chart.setConnectionState({ daemonOnline, pollInterval: pollSec, serverTimestamp: lastServerTs, paused });
+    setDaemonState(
+      daemonOnline,
+      daemonOnline ? "Live updates paused by user" : "Live updates paused while daemon unreachable"
+    );
   } else {
+    chart.setConnectionState(
+      { daemonOnline, pollInterval: pollSec, serverTimestamp: lastServerTs, paused },
+      { render: false }
+    );
     await syncOnce();
     scheduleNext();
   }
@@ -234,7 +271,7 @@ bufferFormEl.addEventListener("submit", async (event) => {
     updateBufferUsage(res.history_max_samples);
     await syncOnce();
   } catch (failure) {
-    setDaemonState(false, failure instanceof Error ? failure.message : String(failure));
+    markDaemonOffline(failure instanceof Error ? failure.message : String(failure));
   }
 });
 
@@ -247,7 +284,7 @@ clearHistoryBtn.addEventListener("click", async () => {
     syncSeriesPickerCheckboxes();
     updateBufferUsage(res.history_max_samples);
   } catch (failure) {
-    setDaemonState(false, failure instanceof Error ? failure.message : String(failure));
+    markDaemonOffline(failure instanceof Error ? failure.message : String(failure));
   }
 });
 

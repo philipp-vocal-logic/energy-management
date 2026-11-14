@@ -59,9 +59,10 @@ export function createPatchableTile(initialSpec) {
 
   function update({ label, value, unit = "", decimals = 0, hint = "" }) {
     labelEl.textContent = label;
-    valueText.nodeValue = typeof value === "string" ? value : formatNumber(value, decimals);
+    const formatted = typeof value === "string" ? value : formatNumber(value, decimals);
+    valueText.nodeValue = formatted;
     unitEl.textContent = unit;
-    unitEl.hidden = !unit;
+    unitEl.hidden = !unit || formatted === "—";
     hintEl.textContent = hint || "";
     hintEl.hidden = !hint;
   }
@@ -80,7 +81,15 @@ export function createPatchableMeterBar({ label, min = 0, max = 100, unit = "%" 
     subtitleEl,
   ]);
 
-  function update({ value, subtitle = "" }) {
+  function update({ value, subtitle = "", unavailable = false }) {
+    if (unavailable) {
+      element.hidden = false;
+      readoutEl.textContent = "—";
+      progressEl.removeAttribute("value");
+      subtitleEl.textContent = subtitle;
+      subtitleEl.hidden = !subtitle;
+      return;
+    }
     if (typeof value !== "number" || !Number.isFinite(value)) {
       element.hidden = true;
       return;
@@ -127,7 +136,12 @@ export function createPatchableKVTable({ collapsible = true, isOpen = false, onT
       valueCells.length = 0;
       const rows = entries.map(([key, raw]) => {
         const valCell = el("td", {
-          text: typeof raw === "number" ? formatNumber(raw, 3) : String(raw),
+          text:
+            typeof raw === "number"
+              ? formatNumber(raw, 3)
+              : raw === null || raw === undefined
+                ? "—"
+                : String(raw),
         });
         valueCells.push(valCell);
         return el("tr", {}, [el("td", { text: key }), valCell]);
@@ -138,7 +152,12 @@ export function createPatchableKVTable({ collapsible = true, isOpen = false, onT
 
     for (let idx = 0; idx < entries.length; idx += 1) {
       const raw = entries[idx][1];
-      valueCells[idx].textContent = typeof raw === "number" ? formatNumber(raw, 3) : String(raw);
+      valueCells[idx].textContent =
+        typeof raw === "number"
+          ? formatNumber(raw, 3)
+          : raw === null || raw === undefined
+            ? "—"
+            : String(raw);
     }
   }
 

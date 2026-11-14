@@ -340,3 +340,10 @@
 .uplot .u-legend {
   font-size: 0.78rem;
 }
+
+.summary-strip.is-unavailable .metric-tile,
+.device-card.is-unavailable .metric-grid,
+.device-card.is-unavailable .meter-block,
+.device-card.is-unavailable .kv-details {
+  opacity: 0.65;
+}

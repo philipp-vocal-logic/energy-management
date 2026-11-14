@@ -18,16 +18,22 @@ const OPERATING_STATES = {
   8: "Standby",
 };
 
-export function resolveDisplayStatus(device, serverTimestamp, pollInterval) {
-  if (device.status !== "online" || typeof device.updated_at !== "number") {
-    return {
-      status: "offline",
-      ageSeconds: device.updated_at ? Math.max(0, serverTimestamp - device.updated_at) : null,
-    };
+export function resolveDisplayStatus(device, serverTimestamp, pollInterval, daemonOnline = true) {
+  const ageSeconds =
+    typeof device.updated_at === "number" ? Math.max(0, serverTimestamp - device.updated_at) : null;
+  if (!daemonOnline || device.status !== "online" || typeof device.updated_at !== "number") {
+    return { status: "offline", ageSeconds };
   }
-  const ageSeconds = Math.max(0, serverTimestamp - device.updated_at);
   const staleLimit = Math.max(15, (pollInterval || 5) * 3);
   return { status: ageSeconds > staleLimit ? "stale" : "online", ageSeconds };
+}
+
+function maskUnavailableReadings(readings) {
+  const masked = {};
+  for (const key of Object.keys(readings ?? {})) {
+    masked[key] = null;
+  }
+  return masked;
 }
 
 function describeBatteryFlow(pacWatts) {
@@ -54,7 +60,9 @@ function buildInverterSpecs(readings) {
   const r = readings ?? {};
   const stateCode = r.operating_state ?? r.inverter_state;
   const stateLabel =
-    stateCode !== undefined ? OPERATING_STATES[stateCode] ?? `State ${stateCode}` : "";
+    stateCode !== undefined && stateCode !== null
+      ? OPERATING_STATES[stateCode] ?? `State ${stateCode}`
+      : "";
   const modelHint = [r.manufacturer, r.product_name].filter(Boolean).join(" ");
   const specs = [
     {
@@ -72,7 +80,7 @@ function buildInverterSpecs(readings) {
       value: r.heatsink_celsius,
       unit: "°C",
       decimals: 1,
-      hint: r.cabinet_celsius !== undefined ? `Cabinet ${formatNumber(r.cabinet_celsius, 1)} °C` : "",
+      hint: typeof r.cabinet_celsius === "number" ? `Cabinet ${formatNumber(r.cabinet_celsius, 1)} °C` : "",
     });
   }
   for (const idx of mpptIndices(r)) {
@@ -104,13 +112,16 @@ function buildBatterySpecs(readings) {
       hint: describeGridFlow(r.grid_feed_in_w),
     },
   ];
-  if (typeof r.max_cell_voltage === "number" && typeof r.min_cell_voltage === "number") {
-    const spread = Math.round((r.max_cell_voltage - r.min_cell_voltage) * 1000);
+  if (r.max_cell_voltage !== undefined && r.min_cell_voltage !== undefined) {
+    const hasVoltage = typeof r.max_cell_voltage === "number" && typeof r.min_cell_voltage === "number";
+    const spread = hasVoltage ? Math.round((r.max_cell_voltage - r.min_cell_voltage) * 1000) : null;
     specs.push({
       label: "Cell Voltage",
-      value: `${formatNumber(r.min_cell_voltage, 3)}–${formatNumber(r.max_cell_voltage, 3)}`,
+      value: hasVoltage
+        ? `${formatNumber(r.min_cell_voltage, 3)}–${formatNumber(r.max_cell_voltage, 3)}`
+        : null,
       unit: "V",
-      hint: `Spread ${spread} mV`,
+      hint: spread !== null ? `Spread ${spread} mV` : "",
     });
   }
   if (r.max_cell_celsius !== undefined) {
@@ -119,7 +130,7 @@ function buildBatterySpecs(readings) {
       value: r.max_cell_celsius,
       unit: "°C",
       decimals: 1,
-      hint: r.cycle_count !== undefined ? `${formatNumber(r.cycle_count, 0)} cycles` : "",
+      hint: typeof r.cycle_count === "number" ? `${formatNumber(r.cycle_count, 0)} cycles` : "",
     });
   }
   return specs;
@@ -160,32 +171,41 @@ function mountTypedCard(device, compact, openDetails) {
   const grid = tiles.length ? el("div", { className: "metric-grid" }, tiles.map((t) => t.element)) : null;
   const shell = createPatchableCardShell(device, [meter?.element, grid, kv?.element]);
 
-  function update(nextDevice, serverTimestamp, pollInterval) {
-    const meta = resolveDisplayStatus(nextDevice, serverTimestamp, pollInterval);
+  function update(nextDevice, serverTimestamp, pollInterval, daemonOnline = true) {
+    const meta = resolveDisplayStatus(nextDevice, serverTimestamp, pollInterval, daemonOnline);
     shell.updateMeta({ ...nextDevice, ...meta });
+    shell.element.classList.toggle("is-unavailable", !daemonOnline);
+    const displayReadings = daemonOnline
+      ? nextDevice.readings
+      : maskUnavailableReadings(nextDevice.readings);
     if (meter) {
       const r = nextDevice.readings ?? {};
-      const hints = [];
-      if (typeof r.rsoc === "number") hints.push(`RSOC ${formatNumber(r.rsoc)}%`);
-      if (typeof r.full_charge_capacity_wh === "number") {
-        hints.push(`Capacity ${formatNumber(r.full_charge_capacity_wh / 1000, 2)} kWh`);
+      const hasSoc = typeof r.usoc === "number" || typeof r.rsoc === "number";
+      if (!daemonOnline && hasSoc) {
+        meter.update({ value: null, unavailable: true, subtitle: "Daemon unreachable" });
+      } else {
+        const hints = [];
+        if (typeof r.rsoc === "number") hints.push(`RSOC ${formatNumber(r.rsoc)}%`);
+        if (typeof r.full_charge_capacity_wh === "number") {
+          hints.push(`Capacity ${formatNumber(r.full_charge_capacity_wh / 1000, 2)} kWh`);
+        }
+        if (r.eclipse_status) hints.push(String(r.eclipse_status));
+        meter.update({
+          value: typeof r.usoc === "number" ? r.usoc : r.rsoc,
+          subtitle: hints.join(" · "),
+        });
       }
-      if (r.eclipse_status) hints.push(String(r.eclipse_status));
-      meter.update({
-        value: typeof r.usoc === "number" ? r.usoc : r.rsoc,
-        subtitle: hints.join(" · "),
-      });
     }
     const specs =
       nextDevice.kind === "inverter"
-        ? buildInverterSpecs(nextDevice.readings)
+        ? buildInverterSpecs(displayReadings)
         : nextDevice.kind === "battery"
-          ? buildBatterySpecs(nextDevice.readings)
+          ? buildBatterySpecs(displayReadings)
           : [];
     for (let idx = 0; idx < tiles.length && idx < specs.length; idx += 1) {
       tiles[idx].update(specs[idx]);
     }
-    kv?.update(nextDevice.readings);
+    kv?.update(displayReadings);
   }
 
   return { element: shell.element, schemaKey: cardSchemaKey(device, compact), update };
@@ -201,7 +221,7 @@ export class DeviceGridController {
     ]);
   }
 
-  sync(devices, serverTimestamp, pollInterval, { compact, hiddenDevices }) {
+  sync(devices, serverTimestamp, pollInterval, { compact, hiddenDevices, daemonOnline = true }) {
     const hiddenSet = new Set(hiddenDevices ?? []);
     const visible = devices.filter((dev) => !hiddenSet.has(dev.id));
     if (!visible.length) {
@@ -231,7 +251,7 @@ export class DeviceGridController {
         entry = mounted;
         this.cards.set(dev.id, entry);
       }
-      entry.update(dev, serverTimestamp, pollInterval);
+      entry.update(dev, serverTimestamp, pollInterval, daemonOnline);
       if (orderChanged || this.gridEl.children[index] !== entry.element) {
         this.gridEl.insertBefore(entry.element, this.gridEl.children[index] || null);
       }
@@ -246,11 +266,15 @@ export class SummaryStripController {
     this.signature = "";
   }
 
-  sync(devices, visible) {
+  sync(devices, visible, daemonOnline = true) {
     this.containerEl.hidden = !visible;
     if (!visible) return;
+    this.containerEl.classList.toggle("is-unavailable", !daemonOnline);
     const online = devices.filter((d) => d.status === "online");
-    const specs = computeSummarySpecs(online);
+    const rawSpecs = computeSummarySpecs(online);
+    const specs = daemonOnline
+      ? rawSpecs
+      : rawSpecs.map((spec) => ({ ...spec, value: null, unit: "", hint: "Daemon unreachable" }));
     const nextSig = specs.map((s) => s.label).join("|");
     if (nextSig !== this.signature) {
       this.signature = nextSig;
