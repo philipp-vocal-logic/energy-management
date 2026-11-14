@@ -1,0 +1,244 @@
+:root {
+  --status-online-bg: rgba(22, 163, 74, 0.16);
+  --status-online-fg: #15803d;
+  --status-stale-bg: rgba(217, 119, 6, 0.18);
+  --status-stale-fg: #b45309;
+  --status-offline-bg: rgba(220, 38, 38, 0.16);
+  --status-offline-fg: #b91c1c;
+  --tile-surface: rgba(127, 127, 127, 0.07);
+  --tile-border: rgba(127, 127, 127, 0.18);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --status-online-fg: #4ade80;
+    --status-stale-fg: #fbbf24;
+    --status-offline-fg: #f87171;
+  }
+}
+
+.dashboard-root {
+  padding-top: 1.25rem;
+  padding-bottom: 2.5rem;
+}
+
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+}
+
+.topbar-title {
+  margin: 0;
+  font-size: 1.6rem;
+}
+
+.topbar-subtitle,
+.muted-text {
+  margin: 0;
+  opacity: 0.75;
+  font-size: 0.875rem;
+}
+
+.alert-banner {
+  padding: 0.75rem 1rem;
+  margin-bottom: 1rem;
+  border-radius: var(--pico-border-radius);
+  background: var(--status-offline-bg);
+  color: var(--status-offline-fg);
+  border: 1px solid var(--status-offline-fg);
+  font-size: 0.9rem;
+}
+
+.summary-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+}
+
+.summary-strip:empty {
+  display: none;
+}
+
+.chart-panel,
+.device-card {
+  margin-bottom: 1.25rem;
+  padding: 1.1rem 1.25rem;
+}
+
+.panel-header,
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin-bottom: 0.9rem;
+  padding: 0;
+  background: transparent;
+  border-bottom: 1px solid var(--tile-border);
+  padding-bottom: 0.65rem;
+}
+
+.panel-title,
+.card-title {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.card-badges {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.kind-tag {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0.18rem 0.5rem;
+  border-radius: 999px;
+  background: var(--tile-surface);
+  border: 1px solid var(--tile-border);
+}
+
+.status-pill {
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+}
+
+.status-online {
+  background: var(--status-online-bg);
+  color: var(--status-online-fg);
+}
+
+.status-stale {
+  background: var(--status-stale-bg);
+  color: var(--status-stale-fg);
+}
+
+.status-offline {
+  background: var(--status-offline-bg);
+  color: var(--status-offline-fg);
+}
+
+.device-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+.metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 0.65rem;
+  margin-bottom: 0.85rem;
+}
+
+.metric-tile {
+  background: var(--tile-surface);
+  border: 1px solid var(--tile-border);
+  border-radius: var(--pico-border-radius);
+  padding: 0.6rem 0.75rem;
+}
+
+.metric-label {
+  font-size: 0.76rem;
+  opacity: 0.75;
+  margin-bottom: 0.2rem;
+}
+
+.metric-value {
+  font-size: 1.25rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.metric-unit {
+  font-size: 0.82rem;
+  font-weight: 500;
+  opacity: 0.8;
+  margin-left: 0.2rem;
+}
+
+.metric-hint {
+  font-size: 0.74rem;
+  opacity: 0.72;
+  margin-top: 0.2rem;
+}
+
+.meter-block {
+  margin-bottom: 0.85rem;
+}
+
+.meter-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 0.85rem;
+  margin-bottom: 0.3rem;
+}
+
+.meter-block progress {
+  margin-bottom: 0.2rem;
+  height: 0.65rem;
+}
+
+.card-error {
+  font-size: 0.8rem;
+  padding: 0.45rem 0.65rem;
+  margin-bottom: 0.75rem;
+  border-radius: var(--pico-border-radius);
+  background: var(--status-offline-bg);
+  color: var(--status-offline-fg);
+}
+
+.kv-details {
+  margin-top: 0.5rem;
+  margin-bottom: 0;
+}
+
+.kv-details summary {
+  font-size: 0.83rem;
+  opacity: 0.85;
+}
+
+.kv-table {
+  margin-top: 0.4rem;
+  margin-bottom: 0;
+  font-size: 0.82rem;
+}
+
+.kv-table td,
+.kv-table th {
+  padding: 0.3rem 0.45rem;
+}
+
+.kv-table td:last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-empty {
+  padding: 1.5rem 0;
+  text-align: center;
+  opacity: 0.7;
+  font-size: 0.9rem;
+}
+
+.chart-canvas-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.uplot .u-legend {
+  font-size: 0.78rem;
+}

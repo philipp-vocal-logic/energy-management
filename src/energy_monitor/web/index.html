@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Energy Monitor</title>
+    <link rel="stylesheet" href="/vendor/pico.min.css" />
+    <link rel="stylesheet" href="/vendor/uPlot.min.css" />
+    <link rel="stylesheet" href="/css/dashboard.css" />
+  </head>
+  <body>
+    <main class="container dashboard-root">
+      <header class="topbar">
+        <div>
+          <h1 class="topbar-title">Energy Monitor</h1>
+          <p class="topbar-subtitle" id="sync-meta">Connecting to local telemetry daemon…</p>
+        </div>
+        <div id="daemon-status"></div>
+      </header>
+
+      <div id="daemon-banner" class="alert-banner" hidden role="alert"></div>
+
+      <section id="energy-summary" class="summary-strip" aria-label="System Power Summary"></section>
+
+      <article class="chart-panel">
+        <header class="panel-header">
+          <div>
+            <h2 class="panel-title">Rolling Telemetry</h2>
+            <small id="chart-meta" class="muted-text">In-memory rolling buffer</small>
+          </div>
+        </header>
+        <div id="chart-empty" class="chart-empty">Waiting for telemetry samples…</div>
+        <div id="history-chart" class="chart-canvas-wrap"></div>
+      </article>
+
+      <section id="device-grid" class="device-grid" aria-label="Configured Devices"></section>
+    </main>
+
+    <script src="/vendor/uPlot.iife.min.js"></script>
+    <script type="module" src="/js/app.js"></script>
+  </body>
+</html>

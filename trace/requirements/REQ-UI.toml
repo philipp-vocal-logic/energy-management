@@ -1,0 +1,5 @@
+id = "REQ-UI"
+type = "Requirement"
+status = "APPROVED"
+title = "Serve local HTML, CSS, ES module, and vendored chart assets at / with zero external network URLs"
+links = ["US-4"]

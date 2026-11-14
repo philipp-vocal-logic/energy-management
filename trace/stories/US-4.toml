@@ -1,0 +1,5 @@
+id = "US-4"
+type = "Story"
+status = "APPROVED"
+title = "Display live multi-device states and rolling telemetry history in a local web dashboard"
+description = "Serve a modular, stateless, offline-capable browser UI from the local daemon showing power summary, rolling uPlot history, and reusable per-device cards with generic device fallback."
