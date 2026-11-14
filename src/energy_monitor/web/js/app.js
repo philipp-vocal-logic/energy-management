@@ -1,15 +1,30 @@
-import { requestDevices, requestHistory } from "./api.js";
-import { renderDeviceCard, renderSystemSummary } from "./cards.js";
+import { clearHistoryBuffer, requestState, updateHistoryConfig } from "./api.js";
+import { DeviceGridController, SummaryStripController } from "./cards.js";
 import { RollingChart } from "./chart.js";
 import { createStatusPill, el } from "./components.js";
+import { loadPrefs, savePrefs } from "./prefs.js";
 
 const DEFAULT_POLL_MS = 5000;
 
-const summaryEl = document.getElementById("energy-summary");
-const gridEl = document.getElementById("device-grid");
+const summaryCtrl = new SummaryStripController(document.getElementById("energy-summary"));
+const gridCtrl = new DeviceGridController(document.getElementById("device-grid"));
+const chartPanelEl = document.getElementById("chart-panel");
 const daemonStatusEl = document.getElementById("daemon-status");
 const syncMetaEl = document.getElementById("sync-meta");
 const bannerEl = document.getElementById("daemon-banner");
+const pauseBtn = document.getElementById("pause-toggle");
+
+const toggleSummaryEl = document.getElementById("toggle-summary");
+const toggleChartEl = document.getElementById("toggle-chart");
+const toggleCompactEl = document.getElementById("toggle-compact");
+const windowSelectEl = document.getElementById("rolling-window");
+const bufferFormEl = document.getElementById("buffer-form");
+const bufferInputEl = document.getElementById("buffer-max-samples");
+const bufferUsageEl = document.getElementById("buffer-usage");
+const clearHistoryBtn = document.getElementById("clear-history-btn");
+const seriesAutoBtn = document.getElementById("series-auto-btn");
+const seriesPickerEl = document.getElementById("series-picker");
+const deviceTogglesEl = document.getElementById("device-toggles");
 
 const chart = new RollingChart(
   document.getElementById("history-chart"),
@@ -17,14 +32,22 @@ const chart = new RollingChart(
   document.getElementById("chart-meta")
 );
 
+let prefs = loadPrefs();
 let pollIntervalMs = DEFAULT_POLL_MS;
+let pollSec = 5;
+let lastRevision = null;
+let lastDevices = [];
+let lastServerTs = Date.now() / 1000;
+let paused = false;
 let timerHandle = null;
 let syncInFlight = false;
+let knownDeviceSig = "";
+let knownSeriesSig = "";
 
 function setDaemonState(online, message) {
-  daemonStatusEl.replaceChildren(
-    createStatusPill(online ? "online" : "offline", online ? "daemon online" : "daemon unreachable")
-  );
+  const pillStatus = online ? (paused ? "stale" : "online") : "offline";
+  const pillText = online ? (paused ? "paused" : "daemon online") : "daemon unreachable";
+  daemonStatusEl.replaceChildren(createStatusPill(pillStatus, pillText));
   if (online) {
     bannerEl.hidden = true;
     bannerEl.textContent = "";
@@ -35,46 +58,108 @@ function setDaemonState(online, message) {
   }
 }
 
-function updateDashboard(devicesPayload) {
-  const devices = Array.isArray(devicesPayload.devices) ? devicesPayload.devices : [];
-  const serverTs =
-    typeof devicesPayload.server_timestamp === "number"
-      ? devicesPayload.server_timestamp
-      : Date.now() / 1000;
-  const pollSec =
-    typeof devicesPayload.poll_interval === "number" && devicesPayload.poll_interval > 0
-      ? devicesPayload.poll_interval
-      : 5;
+function applyPrefsToControls() {
+  toggleSummaryEl.checked = prefs.showSummary;
+  toggleChartEl.checked = prefs.showChart;
+  toggleCompactEl.checked = prefs.compactCards;
+  windowSelectEl.value = String(prefs.windowSeconds);
+  chartPanelEl.hidden = !prefs.showChart;
+  chart.setDisplayOptions({
+    windowSeconds: prefs.windowSeconds,
+    selectedSeries: prefs.selectedSeries,
+  });
+}
 
-  pollIntervalMs = Math.max(1000, Math.round(pollSec * 1000));
+function syncDeviceToggleCheckboxes(devices) {
+  const sig = devices.map((d) => `${d.id}:${d.label}`).join("|");
+  if (sig === knownDeviceSig) return;
+  knownDeviceSig = sig;
+  const hiddenSet = new Set(prefs.hiddenDevices);
+  const nodes = devices.map((dev) => {
+    const input = el("input", { type: "checkbox", checked: !hiddenSet.has(dev.id) });
+    input.addEventListener("change", () => {
+      const nextHidden = new Set(prefs.hiddenDevices);
+      if (input.checked) nextHidden.delete(dev.id);
+      else nextHidden.add(dev.id);
+      prefs.hiddenDevices = Array.from(nextHidden);
+      savePrefs(prefs);
+      renderDevicesAndSummary();
+    });
+    return el("label", {}, [input, ` ${dev.label || dev.id}`]);
+  });
+  deviceTogglesEl.replaceChildren(...nodes);
+}
 
-  summaryEl.replaceChildren(...renderSystemSummary(devices));
+function syncSeriesPickerCheckboxes() {
+  const keys = chart.availableSeriesKeys();
+  const active = new Set(chart.activeSeriesKeys());
+  const sig = `${keys.join("|")}::${Array.from(active).sort().join("|")}`;
+  if (sig === knownSeriesSig) return;
+  knownSeriesSig = sig;
+  const nodes = keys.map((key) => {
+    const input = el("input", { type: "checkbox", checked: active.has(key) });
+    input.addEventListener("change", () => {
+      const next = new Set(chart.activeSeriesKeys());
+      if (input.checked) next.add(key);
+      else next.delete(key);
+      prefs.selectedSeries = Array.from(next);
+      savePrefs(prefs);
+      chart.setDisplayOptions({ selectedSeries: prefs.selectedSeries });
+    });
+    return el("label", {}, [input, ` ${key}`]);
+  });
+  seriesPickerEl.replaceChildren(...nodes);
+}
 
-  if (!devices.length) {
-    gridEl.replaceChildren(
-      el("article", { className: "device-card" }, [
-        el("p", { className: "muted-text", text: "No devices configured in config.toml." }),
-      ])
-    );
-  } else {
-    const cards = devices.map((dev) => renderDeviceCard(dev, serverTs, pollSec));
-    gridEl.replaceChildren(...cards);
+function renderDevicesAndSummary() {
+  summaryCtrl.sync(lastDevices, prefs.showSummary);
+  gridCtrl.sync(lastDevices, lastServerTs, pollSec, {
+    compact: prefs.compactCards,
+    hiddenDevices: prefs.hiddenDevices,
+  });
+}
+
+function updateBufferUsage(maxSamples) {
+  if (typeof maxSamples === "number" && maxSamples > 0) {
+    chart.setMaxSamples(maxSamples);
+    if (document.activeElement !== bufferInputEl) {
+      bufferInputEl.value = String(maxSamples);
+    }
+  }
+  bufferUsageEl.textContent = `${chart.samples.length} / ${chart.maxSamples} samples buffered`;
+}
+
+function applyStatePayload(payload) {
+  lastServerTs =
+    typeof payload.server_timestamp === "number" ? payload.server_timestamp : Date.now() / 1000;
+  lastRevision = typeof payload.revision === "number" ? payload.revision : lastRevision;
+
+  if (!payload.unchanged) {
+    pollSec =
+      typeof payload.poll_interval === "number" && payload.poll_interval > 0
+        ? payload.poll_interval
+        : pollSec;
+    pollIntervalMs = Math.max(1000, Math.round(pollSec * 1000));
+    lastDevices = Array.isArray(payload.devices) ? payload.devices : lastDevices;
+    chart.appendSamples(payload.samples ?? []);
+    syncDeviceToggleCheckboxes(lastDevices);
+    syncSeriesPickerCheckboxes();
   }
 
-  const clockStr = new Date(serverTs * 1000).toLocaleTimeString();
-  setDaemonState(true, `Last synced ${clockStr} · polling every ${pollSec}s`);
+  renderDevicesAndSummary();
+  updateBufferUsage(payload.history_max_samples);
+
+  const clockStr = new Date(lastServerTs * 1000).toLocaleTimeString();
+  const suffix = payload.unchanged ? "no new samples" : `polling every ${pollSec}s`;
+  setDaemonState(true, `Last synced ${clockStr} · ${suffix}`);
 }
 
 async function syncOnce() {
   if (syncInFlight) return;
   syncInFlight = true;
   try {
-    const [devicesPayload, historyPayload] = await Promise.all([
-      requestDevices(),
-      requestHistory(chart.lastTimestamp()),
-    ]);
-    updateDashboard(devicesPayload);
-    chart.appendSamples(historyPayload.samples ?? []);
+    const payload = await requestState(chart.lastTimestamp(), lastRevision);
+    applyStatePayload(payload);
   } catch (failure) {
     setDaemonState(false, failure instanceof Error ? failure.message : String(failure));
   } finally {
@@ -87,24 +172,96 @@ function scheduleNext() {
     clearTimeout(timerHandle);
     timerHandle = null;
   }
-  if (document.hidden) return;
+  if (document.hidden || paused) return;
   timerHandle = setTimeout(async () => {
     await syncOnce();
     scheduleNext();
   }, pollIntervalMs);
 }
 
-document.addEventListener("visibilitychange", async () => {
-  if (document.hidden) {
-    if (timerHandle !== null) {
-      clearTimeout(timerHandle);
-      timerHandle = null;
-    }
-    return;
-  }
-  await syncOnce();
-  scheduleNext();
+toggleSummaryEl.addEventListener("change", () => {
+  prefs.showSummary = toggleSummaryEl.checked;
+  savePrefs(prefs);
+  renderDevicesAndSummary();
 });
 
+toggleChartEl.addEventListener("change", () => {
+  prefs.showChart = toggleChartEl.checked;
+  savePrefs(prefs);
+  chartPanelEl.hidden = !prefs.showChart;
+  if (prefs.showChart) chart.render();
+});
+
+toggleCompactEl.addEventListener("change", () => {
+  prefs.compactCards = toggleCompactEl.checked;
+  savePrefs(prefs);
+  renderDevicesAndSummary();
+});
+
+windowSelectEl.addEventListener("change", () => {
+  prefs.windowSeconds = Number(windowSelectEl.value) || 0;
+  savePrefs(prefs);
+  chart.setDisplayOptions({ windowSeconds: prefs.windowSeconds });
+});
+
+seriesAutoBtn.addEventListener("click", () => {
+  prefs.selectedSeries = null;
+  savePrefs(prefs);
+  knownSeriesSig = "";
+  chart.setDisplayOptions({ selectedSeries: null });
+  syncSeriesPickerCheckboxes();
+});
+
+pauseBtn.addEventListener("click", async () => {
+  paused = !paused;
+  pauseBtn.textContent = paused ? "Resume" : "Pause";
+  if (paused) {
+    scheduleNext();
+    setDaemonState(true, "Live updates paused by user");
+  } else {
+    await syncOnce();
+    scheduleNext();
+  }
+});
+
+bufferFormEl.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const parsed = Number.parseInt(bufferInputEl.value, 10);
+  if (!Number.isFinite(parsed)) return;
+  try {
+    const res = await updateHistoryConfig(parsed);
+    lastRevision = res.revision;
+    updateBufferUsage(res.history_max_samples);
+    await syncOnce();
+  } catch (failure) {
+    setDaemonState(false, failure instanceof Error ? failure.message : String(failure));
+  }
+});
+
+clearHistoryBtn.addEventListener("click", async () => {
+  try {
+    const res = await clearHistoryBuffer();
+    lastRevision = res.revision;
+    chart.clear();
+    knownSeriesSig = "";
+    syncSeriesPickerCheckboxes();
+    updateBufferUsage(res.history_max_samples);
+  } catch (failure) {
+    setDaemonState(false, failure instanceof Error ? failure.message : String(failure));
+  }
+});
+
+document.addEventListener("visibilitychange", async () => {
+  if (document.hidden) {
+    scheduleNext();
+    return;
+  }
+  if (!paused) {
+    await syncOnce();
+    scheduleNext();
+  }
+});
+
+applyPrefsToControls();
 await syncOnce();
 scheduleNext();

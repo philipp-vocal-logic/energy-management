@@ -1,4 +1,4 @@
-const PALETTE = ["#eab308", "#3b82f6", "#10b981", "#f97316", "#8b5cf6", "#ec4899"];
+const PALETTE = ["#eab308", "#3b82f6", "#10b981", "#f97316", "#8b5cf6", "#ec4899", "#14b8a6", "#f43f5e"];
 
 const PREFERRED_METRICS = [
   { suffix: ".total_ac_active_power", label: "Inverter AC (W)", scale: "W" },
@@ -10,31 +10,29 @@ const PREFERRED_METRICS = [
   { suffix: ".usoc", label: "Battery USOC (%)", scale: "pct" },
 ];
 
-function selectSeriesSpecs(samples) {
-  const availableKeys = new Set();
-  for (const sample of samples) {
-    for (const key of Object.keys(sample.readings ?? {})) {
-      availableKeys.add(key);
+function inferScale(key) {
+  if (key.endsWith(".usoc") || key.endsWith(".rsoc")) return "pct";
+  return "W";
+}
+
+function formatSeriesLabel(key) {
+  for (const pref of PREFERRED_METRICS) {
+    if (key.endsWith(pref.suffix)) {
+      const prefix = key.slice(0, key.length - pref.suffix.length);
+      return `${prefix}: ${pref.label}`;
     }
   }
-  const chosen = [];
-  const used = new Set();
+  return key;
+}
 
+function defaultSeriesKeys(availableKeys) {
+  const chosen = [];
   for (const pref of PREFERRED_METRICS) {
     for (const key of availableKeys) {
-      if (key.endsWith(pref.suffix) && !used.has(key)) {
-        const prefix = key.slice(0, key.length - pref.suffix.length);
-        chosen.push({ key, label: `${prefix}: ${pref.label}`, scale: pref.scale });
-        used.add(key);
-      }
+      if (key.endsWith(pref.suffix) && !chosen.includes(key)) chosen.push(key);
     }
   }
-
-  if (!chosen.length) {
-    for (const key of Array.from(availableKeys).slice(0, 5)) {
-      chosen.push({ key, label: key, scale: "W" });
-    }
-  }
+  if (!chosen.length) return availableKeys.slice(0, 5);
   return chosen.slice(0, 6);
 }
 
@@ -68,8 +66,9 @@ export class RollingChart {
     this.emptyEl = emptyEl;
     this.metaEl = metaEl;
     this.maxSamples = maxSamples;
+    this.windowSeconds = 3600;
+    this.selectedSeries = null;
     this.samples = [];
-    this.specs = [];
     this.signature = "";
     this.plot = null;
 
@@ -85,24 +84,72 @@ export class RollingChart {
     return this.samples.length ? this.samples[this.samples.length - 1].timestamp : null;
   }
 
+  setMaxSamples(limit) {
+    if (typeof limit === "number" && limit > 0) {
+      this.maxSamples = limit;
+      if (this.samples.length > this.maxSamples) {
+        this.samples.splice(0, this.samples.length - this.maxSamples);
+      }
+      this.render();
+    }
+  }
+
+  setDisplayOptions({ windowSeconds, selectedSeries }) {
+    if (typeof windowSeconds === "number") this.windowSeconds = windowSeconds;
+    if (selectedSeries !== undefined) this.selectedSeries = selectedSeries;
+    this.render();
+  }
+
+  availableSeriesKeys() {
+    const keys = new Set();
+    for (const sample of this.samples) {
+      for (const key of Object.keys(sample.readings ?? {})) keys.add(key);
+    }
+    return Array.from(keys).sort();
+  }
+
+  activeSeriesKeys() {
+    const available = this.availableSeriesKeys();
+    if (Array.isArray(this.selectedSeries)) {
+      return this.selectedSeries.filter((k) => available.includes(k));
+    }
+    return defaultSeriesKeys(available);
+  }
+
+  clear() {
+    this.samples = [];
+    if (this.plot) {
+      this.plot.destroy();
+      this.plot = null;
+      this.signature = "";
+    }
+    this.render();
+  }
+
   appendSamples(incoming) {
     if (!Array.isArray(incoming) || !incoming.length) {
-      this._render();
+      this.render();
       return;
     }
-    const lastTs = this.lastTimestamp();
     for (const sample of incoming) {
       if (typeof sample?.timestamp !== "number") continue;
-      if (lastTs === null || sample.timestamp > this.lastTimestamp()) {
+      const lastTs = this.lastTimestamp();
+      if (lastTs === null || sample.timestamp > lastTs) {
         this.samples.push(sample);
-      } else if (sample.timestamp === this.lastTimestamp()) {
+      } else if (sample.timestamp === lastTs) {
         this.samples[this.samples.length - 1] = sample;
       }
     }
     if (this.samples.length > this.maxSamples) {
       this.samples.splice(0, this.samples.length - this.maxSamples);
     }
-    this._render();
+    this.render();
+  }
+
+  _visibleSamples() {
+    if (!this.samples.length || !this.windowSeconds) return this.samples;
+    const cutoff = this.samples[this.samples.length - 1].timestamp - this.windowSeconds;
+    return this.samples.filter((sample) => sample.timestamp >= cutoff);
   }
 
   _buildPlot(specs, matrix) {
@@ -111,22 +158,24 @@ export class RollingChart {
       this.plot = null;
     }
     const hasPct = specs.some((s) => s.scale === "pct");
+    const hasW = specs.some((s) => s.scale === "W");
     const stroke = axisTextColor();
     const grid = { stroke: gridLineColor(), width: 1 };
 
-    const axes = [
-      { stroke, grid },
-      { scale: "W", label: "Power (W)", stroke, grid, size: 64 },
-    ];
-    const scales = { x: { time: true }, W: { auto: true } };
+    const axes = [{ stroke, grid }];
+    const scales = { x: { time: true } };
+    if (hasW) {
+      scales.W = { auto: true };
+      axes.push({ scale: "W", label: "Value / Power", stroke, grid, size: 64 });
+    }
     if (hasPct) {
       scales.pct = { range: [0, 100] };
       axes.push({
         scale: "pct",
-        side: 1,
+        side: hasW ? 1 : 3,
         label: "SOC (%)",
         stroke,
-        grid: { show: false },
+        grid: { show: !hasW },
         size: 52,
       });
     }
@@ -147,29 +196,44 @@ export class RollingChart {
     this.plot = new UPlotCtor({ width, height: 260, scales, axes, series }, matrix, this.containerEl);
   }
 
-  _render() {
-    if (!this.samples.length) {
+  render() {
+    const visible = this._visibleSamples();
+    if (!visible.length) {
+      this.emptyEl.textContent = "Waiting for telemetry samples…";
       this.emptyEl.hidden = false;
-      this.metaEl.textContent = "In-memory rolling buffer (0 samples)";
+      this.metaEl.textContent = `0 / ${this.maxSamples} samples buffered`;
+      if (this.plot) {
+        this.plot.destroy();
+        this.plot = null;
+        this.signature = "";
+      }
       return;
     }
-    this.emptyEl.hidden = true;
-    const spanSeconds = Math.max(
-      0,
-      this.samples[this.samples.length - 1].timestamp - this.samples[0].timestamp
-    );
+
+    const spanSeconds = Math.max(0, visible[visible.length - 1].timestamp - visible[0].timestamp);
     const spanMinutes = (spanSeconds / 60).toFixed(1);
-    this.metaEl.textContent = `${this.samples.length} samples · ${spanMinutes} min window`;
+    this.metaEl.textContent = `${visible.length} shown (${this.samples.length}/${this.maxSamples} buffered) · ${spanMinutes} min`;
 
-    const nextSpecs = selectSeriesSpecs(this.samples);
-    if (!nextSpecs.length || typeof window.uPlot !== "function") return;
+    const keys = this.activeSeriesKeys();
+    if (!keys.length) {
+      this.emptyEl.textContent = "No chart series selected in Display & Rolling Log Settings.";
+      this.emptyEl.hidden = false;
+      if (this.plot) {
+        this.plot.destroy();
+        this.plot = null;
+        this.signature = "";
+      }
+      return;
+    }
+    if (typeof window.uPlot !== "function") return;
+    this.emptyEl.hidden = true;
 
-    const nextSig = nextSpecs.map((s) => `${s.key}:${s.scale}`).join("|");
-    const matrix = buildColumnarMatrix(this.samples, nextSpecs);
+    const specs = keys.map((key) => ({ key, label: formatSeriesLabel(key), scale: inferScale(key) }));
+    const nextSig = specs.map((s) => `${s.key}:${s.scale}`).join("|");
+    const matrix = buildColumnarMatrix(visible, specs);
     if (!this.plot || nextSig !== this.signature) {
-      this.specs = nextSpecs;
       this.signature = nextSig;
-      this._buildPlot(nextSpecs, matrix);
+      this._buildPlot(specs, matrix);
     } else {
       this.plot.setData(matrix);
     }

@@ -183,3 +183,63 @@ def test_replay_adapters_cycle_jsonl_and_synthetic_telemetry(tmp_path: Path) -> 
     assert first["usoc"] == 31
     assert second["usoc"] == 32
     assert third["usoc"] == 31
+
+
+@trace("REQ-DAEMON")
+def test_state_endpoint_conditional_polling_and_rolling_log_controls() -> None:
+    cfg = parse_system_config(
+        "[daemon]\npoll_interval = 5.0\nhistory_max_samples = 60\n"
+        '[devices.kostal]\ndriver = "kostal"\nhost = "127.0.0.1"\n'
+    )
+    adapters = build_adapters(cfg.devices)
+    store = RollingStore(
+        adapters,
+        max_samples=cfg.daemon.history_max_samples,
+        bucket_seconds=0.0,
+        clock=lambda: 4000.0,
+    )
+    store.record_snapshot(
+        "kostal", {"total_ac_active_power": 1100.0, "unit_id": 71}, timestamp=4000.0
+    )
+
+    app = create_app(store=store, daemon_config=cfg.daemon, clock=lambda: 4000.0)
+    with TestClient(app) as client:
+        first = client.get("/api/state")
+        assert first.status_code == 200
+        payload = first.json()
+        assert payload["unchanged"] is False
+        assert payload["history_max_samples"] == 60
+        rev1 = payload["revision"]
+        assert payload["samples"] == [
+            {"timestamp": 4000.0, "readings": {"kostal.total_ac_active_power": 1100.0}}
+        ]
+
+        unchanged = client.get(f"/api/state?rev={rev1}&since=4000.0")
+        assert unchanged.status_code == 200
+        assert unchanged.json() == {
+            "unchanged": True,
+            "server_timestamp": 4000.0,
+            "revision": rev1,
+            "history_max_samples": 60,
+        }
+
+        store.record_snapshot("kostal", {"total_ac_active_power": 1250.0}, timestamp=4005.0)
+        delta = client.get(f"/api/state?rev={rev1}&since=4000.0")
+        assert delta.status_code == 200
+        delta_json = delta.json()
+        assert delta_json["unchanged"] is False
+        assert delta_json["revision"] > rev1
+        assert delta_json["samples"] == [
+            {"timestamp": 4005.0, "readings": {"kostal.total_ac_active_power": 1250.0}}
+        ]
+
+        resized = client.post("/api/history/config", json={"max_samples": 120})
+        assert resized.status_code == 200
+        assert resized.json()["history_max_samples"] == 120
+        assert store.max_samples == 120
+
+        assert client.post("/api/history/config", json={"max_samples": 2}).status_code == 400
+
+        cleared = client.post("/api/history/clear")
+        assert cleared.status_code == 200
+        assert store.query_history() == []

@@ -51,6 +51,13 @@ def test_dashboard_root_and_all_local_modules_resolve_offline() -> None:
         assert 'id="energy-summary"' in html
         assert 'id="history-chart"' in html
         assert 'id="device-grid"' in html
+        assert 'id="view-settings"' in html
+        assert 'id="rolling-window"' in html
+        assert 'id="pause-toggle"' in html
+        assert 'id="buffer-max-samples"' in html
+        assert 'id="clear-history-btn"' in html
+        assert 'id="series-picker"' in html
+        assert 'id="device-toggles"' in html
         assert EXTERNAL_URL_PATTERN.search(html) is None
 
         referenced = ASSET_ATTR_PATTERN.findall(html)
@@ -86,6 +93,7 @@ def test_dashboard_root_and_all_local_modules_resolve_offline() -> None:
             "/js/components.js",
             "/js/cards.js",
             "/js/chart.js",
+            "/js/prefs.js",
         }
 
         # Verify API routes remain shadowed ahead of StaticFiles mount

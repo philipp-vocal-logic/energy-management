@@ -166,7 +166,7 @@ def daemon_main(argv: Sequence[str] | None = None) -> int:
     args = _build_daemon_parser().parse_args(argv)
     try:
         daemon_cfg, adapters = _resolve_daemon_setup(args)
-        bucket = min(1.0, daemon_cfg.poll_interval * 0.5)
+        bucket = round(daemon_cfg.poll_interval * 0.8, 3)
         store = RollingStore(
             adapters, max_samples=daemon_cfg.history_max_samples, bucket_seconds=bucket
         )
