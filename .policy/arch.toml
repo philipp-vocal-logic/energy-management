@@ -4,75 +4,88 @@ forbid = [
     "^\\s*(from|import)\\s+(pytest|tests|tokenize)\\b",
     "^\\s*from\\s+\\.",
 ]
-fix = "Use absolute kostal_modbus imports and keep src free of test or tokenize dependencies."
+fix = "Use absolute energy_monitor imports and keep src free of test or tokenize dependencies."
 
 [[rules]]
-files = ["src/kostal_modbus/model.py"]
+files = ["src/energy_monitor/model.py"]
 max_lines = 150
 forbid = [
-    "^\\s*(from|import)\\s+kostal_modbus\\.(cli|logger|sunspec|core|config)\\b",
-    "^\\s*(from|import)\\s+(sys|argparse|tomllib|socket|subprocess)\\b",
+    "^\\s*(from|import)\\s+energy_monitor\\b",
+    "^\\s*(from|import)\\s+(sys|argparse|tomllib|socket|http|subprocess|starlette|uvicorn)\\b",
     "\\bprint\\s*\\(",
 ]
-fix = "Import direction is cli -> logger -> sunspec -> core -> config -> model. Keep model.py pure and free of IO, CLI, config loading, socket, and printing."
+fix = "Keep model.py at the bottom of the DAG, pure and free of IO, CLI, config loading, sockets, HTTP, and printing."
 
 [[rules]]
-files = ["src/kostal_modbus/config.py"]
+files = ["src/energy_monitor/devices/modbus.py"]
+max_lines = 180
+forbid = [
+    "^\\s*(from|import)\\s+energy_monitor\\.(cli|api|poller|store|logger|config)\\b",
+    "^\\s*(from|import)\\s+energy_monitor\\.devices\\.(kostal|sonnen|replay)\\b",
+    "^\\s*(from|import)\\s+(sys|argparse|tomllib|http|subprocess|starlette|uvicorn)\\b",
+    "\\bprint\\s*\\(",
+]
+fix = "Keep devices/modbus.py focused on Modbus TCP framing and register decoding."
+
+[[rules]]
+files = ["src/energy_monitor/devices/kostal.py"]
 max_lines = 200
 forbid = [
-    "^\\s*(from|import)\\s+kostal_modbus\\.(cli|logger|sunspec|core)\\b",
-    "^\\s*(from|import)\\s+(sys|argparse|socket|subprocess)\\b",
+    "^\\s*(from|import)\\s+energy_monitor\\.(cli|api|poller|store|logger|config)\\b",
+    "^\\s*(from|import)\\s+energy_monitor\\.devices\\.(sonnen|replay)\\b",
+    "^\\s*(from|import)\\s+(sys|argparse|tomllib|http|subprocess|starlette|uvicorn)\\b",
     "\\bprint\\s*\\(",
 ]
-fix = "Import direction is cli -> logger -> sunspec -> core -> config -> model. Keep config.py limited to parsing and validating TOML config."
+fix = "Keep devices/kostal.py focused on SunSpec discovery, block decoding, and KostalAdapter."
 
 [[rules]]
-files = ["src/kostal_modbus/core.py"]
-max_lines = 250
+files = ["src/energy_monitor/devices/sonnen.py"]
+max_lines = 180
 forbid = [
-    "^\\s*(from|import)\\s+kostal_modbus\\.(cli|logger|sunspec)\\b",
-    "^\\s*(from|import)\\s+(sys|argparse)\\b",
+    "^\\s*(from|import)\\s+energy_monitor\\.(cli|api|poller|store|logger|config)\\b",
+    "^\\s*(from|import)\\s+energy_monitor\\.devices\\.(modbus|kostal|replay)\\b",
+    "^\\s*(from|import)\\s+(sys|argparse|tomllib|socket|subprocess|starlette|uvicorn)\\b",
     "\\bprint\\s*\\(",
 ]
-fix = "Import direction is cli -> logger -> sunspec -> core -> config -> model. Keep CLI parsing and stdout/stderr printing out of core.py."
+fix = "Keep devices/sonnen.py focused on Sonnen HTTP API v2 requests, decoding, and SonnenAdapter."
 
 [[rules]]
-files = ["src/kostal_modbus/sunspec.py"]
+files = ["src/energy_monitor/devices/__init__.py"]
+max_lines = 80
+forbid = [
+    "^\\s*(from|import)\\s+energy_monitor\\.(cli|api|poller|store|logger|config)\\b",
+    "^\\s*(from|import)\\s+(sys|argparse|tomllib|socket|http|subprocess|starlette|uvicorn)\\b",
+    "\\bprint\\s*\\(",
+]
+fix = "Keep devices/__init__.py as a thin adapter factory over device config types."
+
+[[rules]]
+files = ["src/energy_monitor/config.py"]
 max_lines = 200
 forbid = [
-    "^\\s*(from|import)\\s+kostal_modbus\\.(cli|sonnen_cli|logger|sonnen)\\b",
-    "^\\s*(from|import)\\s+(sys|argparse|tomllib|subprocess)\\b",
+    "^\\s*(from|import)\\s+energy_monitor\\.(cli|api|poller|store|logger)\\b",
+    "^\\s*(from|import)\\s+(sys|argparse|socket|http|subprocess|starlette|uvicorn)\\b",
     "\\bprint\\s*\\(",
 ]
-fix = "Import direction is cli -> logger -> sunspec -> core -> config -> model. Keep sunspec.py focused on SunSpec discovery and contiguous block decoding."
+fix = "Keep config.py limited to parsing and validating TOML into typed configuration dataclasses."
 
 [[rules]]
-files = ["src/kostal_modbus/sonnen.py"]
-max_lines = 200
+files = ["src/energy_monitor/logger.py"]
+max_lines = 120
 forbid = [
-    "^\\s*(from|import)\\s+kostal_modbus\\.(cli|sonnen_cli|logger|sunspec|core)\\b",
-    "^\\s*(from|import)\\s+(sys|argparse|tomllib|subprocess)\\b",
+    "^\\s*(from|import)\\s+energy_monitor\\.(cli|api|poller|store|config|devices)\\b",
+    "^\\s*(from|import)\\s+(sys|argparse|struct|tomllib|socket|http|starlette|uvicorn)\\b",
     "\\bprint\\s*\\(",
 ]
-fix = "Import direction is sonnen_cli -> logger -> sonnen -> config -> model. Keep sonnen.py focused on HTTP API v2 requests and payload decoding."
+fix = "Keep logger.py device-agnostic: format JSONL lines, append files, and stream from DeviceAdapter."
 
 [[rules]]
-files = ["src/kostal_modbus/logger.py"]
-max_lines = 150
-forbid = [
-    "^\\s*(from|import)\\s+kostal_modbus\\.(cli|sonnen_cli)\\b",
-    "^\\s*(from|import)\\s+(sys|argparse|struct|tomllib)\\b",
-    "\\bprint\\s*\\(",
-]
-fix = "Import direction is cli -> logger -> sunspec/sonnen -> core -> config -> model. Keep logger.py focused on JSONL formatting, file appending, and continuous polling."
-
-[[rules]]
-files = ["src/kostal_modbus/cli.py", "src/kostal_modbus/sonnen_cli.py"]
-max_lines = 100
+files = ["src/energy_monitor/cli.py"]
+max_lines = 180
 forbid = [
     "^\\s*(from|import)\\s+(socket|struct|tomllib|http)\\b",
 ]
-fix = "Keep CLI modules as thin entrypoints that delegate config loading, device communication, and logging."
+fix = "Keep cli.py as thin entrypoints delegating config loading, adapters, logging, and daemon startup."
 
 [[rules]]
 files = ["tests/**/*.py"]

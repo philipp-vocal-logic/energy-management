@@ -3,22 +3,27 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "kostal-modbus"
-version = "0.1.0"
-description = "Minimal CLI tool to read telemetry from a KOSTAL inverter over Modbus TCP."
+name = "energy-monitor"
+version = "0.2.0"
+description = "Modular local energy telemetry monitor, CLI, and HTTP dashboard daemon."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "starlette>=0.40,<1.0",
+    "uvicorn>=0.30,<1.0",
+]
 
 [project.scripts]
-kostal-modbus = "kostal_modbus.cli:main"
-sonnen-battery = "kostal_modbus.sonnen_cli:main"
+kostal-modbus = "energy_monitor.cli:kostal_main"
+sonnen-battery = "energy_monitor.cli:sonnen_main"
+energy-daemon = "energy_monitor.cli:daemon_main"
 
 [dependency-groups]
 dev = [
     "archcheck",
     "glossary-checker-cli",
+    "httpx>=0.27",
     "project-harness",
     "pytest>=8.0",
     "ruff>=0.8",
@@ -35,6 +40,9 @@ trace-check = { git = "https://github.com/philipp-vocal-logic/tracability-checke
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+energy_monitor = ["web/**/*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

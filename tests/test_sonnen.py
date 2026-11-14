@@ -13,16 +13,16 @@ from typing import Any
 import pytest
 from trace_check import trace
 
-from kostal_modbus.config import load_sonnen_config, parse_sonnen_config
-from kostal_modbus.model import SonnenConfig
-from kostal_modbus.sonnen import (
+from energy_monitor.cli import sonnen_main
+from energy_monitor.config import load_system_config, parse_system_config, select_sonnen_config
+from energy_monitor.devices.sonnen import (
     BATTERY_PATH,
     LATEST_PATH,
+    SonnenConfig,
     decode_battery_payload,
     decode_latest_payload,
     read_sonnen_telemetry,
 )
-from kostal_modbus.sonnen_cli import main
 
 
 def _sample_latest_payload() -> dict[str, Any]:
@@ -69,7 +69,8 @@ def _write_sonnen_config(
 ) -> Path:
     path = directory / "config.toml"
     path.write_text(
-        f'[sonnen]\nhost = "{host}"\nport = {port}\n'
+        f'[devices.sonnen]\ndriver = "sonnen"\nlabel = "Home Battery"\n'
+        f'host = "{host}"\nport = {port}\n'
         f'auth_token = "{auth_token}"\ntimeout = {timeout}\n',
         encoding="utf-8",
     )
@@ -118,16 +119,27 @@ def _mock_sonnen_server(
 @trace("REQ-SONNEN")
 def test_parse_and_load_sonnen_config(tmp_path: Path) -> None:
     cfg_path = _write_sonnen_config(tmp_path, "192.0.2.89", 80, "tok-123", 2.0)
-    assert load_sonnen_config(cfg_path) == SonnenConfig("192.0.2.89", 80, "tok-123", 2.0)
+    selected = select_sonnen_config(load_system_config(cfg_path))
+    assert selected == SonnenConfig(
+        device_id="sonnen",
+        label="Home Battery",
+        host="192.0.2.89",
+        port=80,
+        auth_token="tok-123",
+        include_battery=False,
+        timeout=2.0,
+    )
 
-    with pytest.raises(ValueError, match=r"missing '\[sonnen\]' table"):
-        parse_sonnen_config("")
     with pytest.raises(ValueError, match="unknown keys"):
-        parse_sonnen_config('[sonnen]\nhost = "1.2.3.4"\nauth_token = "t"\nextra = 1\n')
-    with pytest.raises(ValueError, match=r"'sonnen\.auth_token'"):
-        parse_sonnen_config('[sonnen]\nhost = "1.2.3.4"\nauth_token = " "\n')
-    with pytest.raises(ValueError, match=r"'sonnen\.port'"):
-        parse_sonnen_config('[sonnen]\nhost = "1.2.3.4"\nport = 0\nauth_token = "t"\n')
+        parse_system_config(
+            '[devices.s]\ndriver = "sonnen"\nhost = "1.2.3.4"\nauth_token = "t"\nextra = 1\n'
+        )
+    with pytest.raises(ValueError, match=r"'devices\.s\.auth_token'"):
+        parse_system_config('[devices.s]\ndriver = "sonnen"\nhost = "1.2.3.4"\nauth_token = " "\n')
+    with pytest.raises(ValueError, match=r"'devices\.s\.port'"):
+        parse_system_config(
+            '[devices.s]\ndriver = "sonnen"\nhost = "1.2.3.4"\nport = 0\nauth_token = "t"\n'
+        )
 
 
 @trace("REQ-SONNEN")
@@ -159,13 +171,13 @@ def test_sonnen_cli_reads_and_streams_telemetry(
     log_file = tmp_path / "sonnen.jsonl"
     with _mock_sonnen_server() as (host, port):
         cfg_path = _write_sonnen_config(tmp_path, host, port)
-        assert main(["--config", str(cfg_path), "--battery", "--json"]) == 0
+        assert sonnen_main(["--config", str(cfg_path), "--battery", "--json"]) == 0
         out = json.loads(capsys.readouterr().out)
         assert out["consumption_w"] == 854
         assert out["cycle_count"] == 439.0
 
         assert (
-            main(
+            sonnen_main(
                 [
                     "--config",
                     str(cfg_path),
@@ -189,16 +201,16 @@ def test_sonnen_error_handling(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    assert main(["--config", str(tmp_path / "missing.toml")]) == 2
+    assert sonnen_main(["--config", str(tmp_path / "missing.toml")]) == 2
     assert "[ERR_CONFIG]" in capsys.readouterr().err
 
     with _mock_sonnen_server(expected_token="other") as (host, port):
         cfg_path = _write_sonnen_config(tmp_path, host, port, auth_token="wrong")
-        assert main(["--config", str(cfg_path)]) == 1
+        assert sonnen_main(["--config", str(cfg_path)]) == 1
         assert "[ERR_SONNEN]" in capsys.readouterr().err
 
-    with (
-        _mock_sonnen_server(raw_body=b"not-json") as (host, port),
-        pytest.raises(ValueError, match="invalid JSON"),
-    ):
-        read_sonnen_telemetry(SonnenConfig(host, port, "secret-token", 1.0))
+    bad_cfg = SonnenConfig("sonnen", "Sonnen", "127.0.0.1", 80, "secret-token", False, 1.0)
+    with _mock_sonnen_server(raw_body=b"not-json") as (host, port):
+        bad_cfg = SonnenConfig("sonnen", "Sonnen", host, port, "secret-token", False, 1.0)
+        with pytest.raises(ValueError, match="invalid JSON"):
+            read_sonnen_telemetry(bad_cfg)
