@@ -4,7 +4,7 @@ Modular local CLI tools, HTTP JSON API daemon, and offline-ready web dashboard f
 
 ## Configuration
 
-Daemon settings and device instances are configured in `config.toml`:
+Copy `config.example.toml` to `config.toml` (gitignored) and enter your local device addresses and API token:
 
 ```toml
 [daemon]
